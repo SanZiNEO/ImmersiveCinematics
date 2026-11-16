@@ -1,4 +1,4 @@
-package com.immersivecinematics.immersive_cinematics.webui;
+package com.immersivecinematics.immersive_cinematics.editor.shared;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Registry;
@@ -19,14 +19,14 @@ import java.util.stream.Collectors;
  * 即时查询：前端请求时从 MC 注册表读取并过滤，不做缓存。
  * 走 Mojang official mapping 的公共 API，Forge / Fabric 通用。
  */
-public final class WebRegistryService {
+public final class RegistryService {
 
     private static final int DEFAULT_LIMIT = 50;
     private static final int MAX_LIMIT = 500;
 
     private static List<String> advancementIds;
 
-    private WebRegistryService() {
+    private RegistryService() {
     }
 
     /** 按 kind 查询候选值；query 为空返回全量（受 limit 限制）。 */

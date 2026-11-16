@@ -3,23 +3,24 @@ package com.immersivecinematics.immersive_cinematics.control;
 import com.immersivecinematics.immersive_cinematics.Config;
 import com.immersivecinematics.immersive_cinematics.camera.CameraManager;
 import com.immersivecinematics.immersive_cinematics.camera.PlaybackInstance;
+import com.immersivecinematics.immersive_cinematics.editor.EditorManager;
+import com.immersivecinematics.immersive_cinematics.editor.webui.WebEditorServer;
 import com.immersivecinematics.immersive_cinematics.trigger.client.ClientScriptReceiver;
 import com.immersivecinematics.immersive_cinematics.trigger.network.C2SSkipVotePacket;
 import com.immersivecinematics.immersive_cinematics.trigger.network.NetworkHandler;
-import com.immersivecinematics.immersive_cinematics.webui.WebEditorServer;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * 客户端键位注册与每 tick 输入轮询（跳过键长按、F9 编辑器、Ctrl+P 强制退出）。
+ * 客户端键位注册与每 tick 输入轮询（跳过键长按、F6 编辑器（统一入口）、Ctrl+P 强制退出）。
  *
  * 跳过键要按住累计到 {@code Config.skipHoldThresholdMs} 才投出一张跳过票：投票不结束本机播放，
  * 只把票记到当前播放实例上，票数达比例后由服务端统一停掉这一批。每个实例每人只投一票
  * （{@code ClientScriptReceiver.hasVoted} 门控，已投票者不再响应长按）；
  * {@code skipTriggered} 只负责「本轮长按已经投过」，松键即复位。
- * F9 重开有 {@code EDITOR_REOPEN_COOLDOWN} 冷却，防止预览屏关闭瞬间的残留按键立刻重开。
+ * F6 重开有 {@code EDITOR_REOPEN_COOLDOWN} 冷却，防止预览屏关闭瞬间的残留按键立刻重开。
  */
 public class CinematicKeyBindings {
 
@@ -32,7 +33,7 @@ public class CinematicKeyBindings {
         EDITOR_CATEGORY
     );
     public static final KeyMapping EDITOR_FLIGHT        = new KeyMapping("key.immersive_cinematics.editor.flight",        GLFW.GLFW_KEY_F7,          EDITOR_CATEGORY);
-    public static final KeyMapping EDITOR_WEBUI_OPEN    = new KeyMapping("key.immersive_cinematics.editor.webui_open",    GLFW.GLFW_KEY_F9,          EDITOR_CATEGORY);
+    public static final KeyMapping EDITOR_OPEN          = new KeyMapping("key.immersive_cinematics.editor.open",          GLFW.GLFW_KEY_F6,          EDITOR_CATEGORY);
     public static final KeyMapping EDITOR_FLIGHT_FOV_IN  = new KeyMapping("key.immersive_cinematics.editor.flight.fov_in",   GLFW.GLFW_KEY_EQUAL,       EDITOR_CATEGORY);
     public static final KeyMapping EDITOR_FLIGHT_FOV_OUT = new KeyMapping("key.immersive_cinematics.editor.flight.fov_out",  GLFW.GLFW_KEY_MINUS,       EDITOR_CATEGORY);
     public static final KeyMapping EDITOR_FLIGHT_ZOOM_IN = new KeyMapping("key.immersive_cinematics.editor.flight.zoom_in",  GLFW.GLFW_KEY_RIGHT_BRACKET, EDITOR_CATEGORY);
@@ -63,23 +64,24 @@ public class CinematicKeyBindings {
             skipKeyDownSince = 0;
         }
 
-        // F9：WebUI 独立编辑器（打开预览屏，同时其 init 会启动本地服务）
-        while (EDITOR_WEBUI_OPEN.consumeClick()) {
-            if (!(mc.screen instanceof com.immersivecinematics.immersive_cinematics.webui.WebPreviewScreen)
-                    && System.currentTimeMillis() - editorClosedAt > EDITOR_REOPEN_COOLDOWN) {
-                mc.setScreen(new com.immersivecinematics.immersive_cinematics.webui.WebPreviewScreen());
+        // F6：编辑器统一入口（本轮 WEBUI）
+        if (EditorManager.INSTANCE.isEnabled()) {
+            while (EDITOR_OPEN.consumeClick()) {
+                if (System.currentTimeMillis() - editorClosedAt > EDITOR_REOPEN_COOLDOWN) {
+                    EditorManager.INSTANCE.openDefault();
+                }
             }
-        }
 
-        // 服务端运行时，检测到首次客户端连接后在聊天框提示一次
-        if (WebEditorServer.INSTANCE.isRunning() && !webUiConnectedNotified && WebEditorServer.INSTANCE.hasClients()) {
-            webUiConnectedNotified = true;
-            if (mc.player != null) {
-                mc.player.displayClientMessage(Component.translatable("message.immersive_cinematics.webui_connected"), false);
+            // 服务端运行时，检测到首次客户端连接后在聊天框提示一次
+            if (WebEditorServer.INSTANCE.isRunning() && !webUiConnectedNotified && WebEditorServer.INSTANCE.hasClients()) {
+                webUiConnectedNotified = true;
+                if (mc.player != null) {
+                    mc.player.displayClientMessage(Component.translatable("message.immersive_cinematics.webui_connected"), false);
+                }
             }
-        }
-        if (!WebEditorServer.INSTANCE.hasClients()) {
-            webUiConnectedNotified = false;
+            if (!WebEditorServer.INSTANCE.hasClients()) {
+                webUiConnectedNotified = false;
+            }
         }
 
         if (skipTriggered) {
@@ -115,7 +117,7 @@ public class CinematicKeyBindings {
         }
     }
 
-    /** 预览屏关闭时调用，记录时间戳以启动 F9 重开冷却。 */
+    /** 预览屏关闭时调用，记录时间戳以启动 F6 重开冷却。 */
     public static void notifyEditorClosed() {
         editorClosedAt = System.currentTimeMillis();
     }

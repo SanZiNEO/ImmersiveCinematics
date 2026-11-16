@@ -1,4 +1,6 @@
-package com.immersivecinematics.immersive_cinematics.webui;
+package com.immersivecinematics.immersive_cinematics.editor.webui;
+
+import com.immersivecinematics.immersive_cinematics.editor.EditorManager;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -98,6 +100,7 @@ public class WebEditorServer {
      * 已运行时直接返回 true；端口占用等失败返回 false（不抛异常）。
      */
     public synchronized boolean start() {
+        if (!EditorManager.INSTANCE.isEnabled()) return false;
         if (running.get()) return true;
         try {
             serverSocket = new ServerSocket(DEFAULT_PORT, 4, InetAddress.getByName("127.0.0.1"));
@@ -213,7 +216,7 @@ public class WebEditorServer {
     private void reject(Socket socket, String reason) {
         System.err.println("[IC-WebUI] rejected " + socket.getRemoteSocketAddress() + ": " + reason);
         try {
-            sendText(socket, 403, "Forbidden", "text/plain", reason);
+            sendHttpText(socket, 403, "Forbidden", "text/plain", reason);
         } catch (IOException ignored) {
         } finally {
             try {
@@ -273,7 +276,7 @@ public class WebEditorServer {
                 return;
             }
 
-            sendText(socket, 404, "Not Found", "text/plain", "not found");
+            sendHttpText(socket, 404, "Not Found", "text/plain", "not found");
         } catch (Exception e) {
             try {
                 socket.close();
@@ -320,7 +323,7 @@ public class WebEditorServer {
         socket.close();
     }
 
-    private void sendText(Socket socket, int code, String status, String contentType, String text) throws IOException {
+    private void sendHttpText(Socket socket, int code, String status, String contentType, String text) throws IOException {
         byte[] body = text.getBytes(StandardCharsets.UTF_8);
         String header = "HTTP/1.1 " + code + " " + status + "\r\n" +
                 "Content-Type: " + contentType + "\r\n" +
@@ -334,7 +337,7 @@ public class WebEditorServer {
     private void upgradeWebSocket(Socket socket, Map<String, String> headers) throws Exception {
         String key = headers.get("sec-websocket-key");
         if (key == null) {
-            sendText(socket, 400, "Bad Request", "text/plain", "missing sec-websocket-key");
+            sendHttpText(socket, 400, "Bad Request", "text/plain", "missing sec-websocket-key");
             return;
         }
         String accept = Base64.getEncoder().encodeToString(
@@ -351,14 +354,14 @@ public class WebEditorServer {
         socket.setSoTimeout(0);
         WebSocketSession session = new WebSocketSession(socket, out);
         sessions.add(session);
-        PreviewStreamer.INSTANCE.onSessionOpened(session);
+        EditorManager.INSTANCE.sessions().attach(session);
         session.startReader();
         System.out.println("[IC-WebUI] editor client connected: " + socket.getRemoteSocketAddress());
     }
 
     void removeSession(WebSocketSession session) {
         sessions.remove(session);
-        PreviewStreamer.INSTANCE.onSessionClosed(session);
+        EditorManager.INSTANCE.sessions().detach(session);
     }
 
     /** 当前会话快照（只读副本；调用方可安全遍历，不受后续连接/断开影响）。 */
@@ -366,10 +369,11 @@ public class WebEditorServer {
         return List.copyOf(sessions);
     }
 
-    /** 发送文本消息给所有已连接的客户端。 */
-    public void broadcastText(String text) {
+    /** 按端点 id 找会话；不存在返回 {@code null}。 */
+    WebSocketSession sessionById(String endpointId) {
         for (WebSocketSession s : sessions) {
-            s.sendText(text);
+            if (s.endpointId().equals(endpointId)) return s;
         }
+        return null;
     }
 }

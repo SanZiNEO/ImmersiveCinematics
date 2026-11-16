@@ -1,5 +1,7 @@
-package com.immersivecinematics.immersive_cinematics.webui;
+package com.immersivecinematics.immersive_cinematics.editor.webui;
 
+import com.immersivecinematics.immersive_cinematics.api.editor.EditorEndpoint;
+import com.immersivecinematics.immersive_cinematics.editor.EditorManager;
 import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 
 import java.io.EOFException;
@@ -9,18 +11,22 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
-import net.minecraft.client.Minecraft;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * 单个 WebSocket 客户端会话。
+ * 单个 WebSocket 客户端会话，同时是一个 {@link EditorEndpoint}。
  *
- * 负责读取客户端帧、串行发送出站消息（文本 + 二进制帧流），并在断开时从服务端移除。
+ * 负责读取客户端帧、串行发送出站消息（关键文本 / 可合并状态 / 二进制帧流），并在断开时从服务端移除。
  *
- * <p>发送侧模型：所有出站消息先进入每会话一个有界的 {@link OutboundQueue}（容量 16），
+ * <p>发送侧模型：所有出站消息先进入每会话一个有界的 {@link OutboundQueue}
+ * （容量 {@link OutboundQueue#CAPACITY} + 关键消息储备 {@link OutboundQueue#CRITICAL_RESERVE}），
  * 由独立的 {@code IC-WSSender} daemon 线程串行写出。调用方（渲染线程 / 主线程 / 广播循环）
- * 只做入队，永不阻塞在 socket 写操作上；队列满时丢最旧的帧而不是卡住渲染。
+ * 只做入队，永不阻塞在 socket 写操作上；队列满时丢最旧的帧/状态而不是卡住渲染。
  */
-class WebSocketSession {
+class WebSocketSession implements EditorEndpoint {
+
+    /** 进程内会话序号：端点 id = "ws-<n>"，稳定到连接结束。 */
+    private static final AtomicLong SEQ = new AtomicLong();
 
     /** 单帧文本消息头（FIN + opcode 0x1）。 */
     private static final int OPCODE_TEXT = 0x81;
@@ -29,14 +35,15 @@ class WebSocketSession {
     /** 单帧 pong 消息头（FIN + opcode 0xA）。 */
     private static final int OPCODE_PONG = 0x8A;
 
+    private final String endpointId = "ws-" + SEQ.incrementAndGet();
     private final Socket socket;
     private final OutputStream out;
     private final OutboundQueue queue = new OutboundQueue();
     private final AtomicBoolean closed = new AtomicBoolean(false);
     /** 写出锁：发送线程与读线程（pong）共用，保证 socket 上的字节流不会交错。 */
     private final Object writeLock = new Object();
-    /** 上一次记录「文本被丢弃」日志时的计数器值。 */
-    private volatile long droppedTextsSeen;
+    /** 上一次记录「状态被丢弃」日志时的计数器值。 */
+    private volatile long droppedStatesSeen;
 
     WebSocketSession(Socket socket, OutputStream out) {
         this.socket = socket;
@@ -61,8 +68,8 @@ class WebSocketSession {
                 switch (frame.opcode) {
                     case 0x1 -> {
                         String text = new String(frame.payload, StandardCharsets.UTF_8);
-                        // 所有 CameraManager/播放器操作必须在 Minecraft 主线程执行。
-                        Minecraft.getInstance().execute(() -> WebEditorApi.handle(text, this));
+                        // 主线程切换由 EditorSessionRegistry.handle 负责。
+                        EditorManager.INSTANCE.sessions().handle(text, this);
                     }
                     case 0x9 -> {
                         // pong 是控制帧：不走数据队列（否则会被当成二进制帧流），用写锁直接串行写。
@@ -93,6 +100,11 @@ class WebSocketSession {
         }
     }
 
+    @Override
+    public String endpointId() {
+        return endpointId;
+    }
+
     /**
      * 入队一帧二进制消息（opcode 0x82，帧流走这里）。非阻塞；队列满时丢最旧帧。
      *
@@ -102,15 +114,34 @@ class WebSocketSession {
         return queue.enqueueFrame(payload);
     }
 
-    /** 入队一帧文本消息（UTF-8，opcode 0x81）；会话已关闭时静默丢弃。 */
-    void sendText(String text) {
-        queue.enqueueText(text);
-        long dropped = queue.droppedTexts();
-        if (dropped > droppedTextsSeen) {
-            droppedTextsSeen = dropped;
-            ErrorLog.warnRateLimited("webui", "ws-text-drop", 5000L,
-                    "outbound text dropped (queue full of text); total dropped texts=" + dropped);
+    /** 入队一条可合并状态文本（定向、可丢）；队列丢弃最旧状态时按 5s 限频告警。 */
+    @Override
+    public void sendState(String json) {
+        queue.enqueueState(json);
+        long dropped = queue.droppedStates();
+        if (dropped > droppedStatesSeen) {
+            droppedStatesSeen = dropped;
+            ErrorLog.warnRateLimited("webui", "ws-state-drop", 5000L,
+                    "outbound state dropped (queue full of states); total dropped states=" + dropped);
         }
+    }
+
+    /** 入队一条关键文本（回执/错误/flight.exit）；可靠入队，失败即关闭端点并返回 false。 */
+    @Override
+    public boolean sendCritical(String json) {
+        boolean queued = queue.enqueueCritical(json);
+        if (!queued) {
+            ErrorLog.warnRateLimited("webui", "ws-critical-drop", 5000L,
+                    "outbound critical text refused; closing endpoint");
+            close();
+        }
+        return queued;
+    }
+
+    /** 是否仍可发送。 */
+    @Override
+    public boolean isOpen() {
+        return !closed.get();
     }
 
     /** 已出队的帧数。 */
@@ -139,9 +170,9 @@ class WebSocketSession {
         WebEditorServer.INSTANCE.removeSession(this);
     }
 
-    /** 按队列消息类型写出：二进制帧流用 0x82，文本用 0x81。 */
+    /** 按队列消息类别写出：帧流用 0x82，状态与关键文本用 0x81。 */
     private void writeFrame(OutboundQueue.Outbound message) {
-        writeSocket(message.frame() ? OPCODE_BINARY : OPCODE_TEXT, message.payload());
+        writeSocket(message.kind() == OutboundQueue.Kind.FRAME ? OPCODE_BINARY : OPCODE_TEXT, message.payload());
     }
 
     /** 在写锁内串行写出一帧；写失败即关闭会话。 */

@@ -34,6 +34,12 @@ public class ForgeConfig implements Config.ConfigProvider {
 
     private static final ForgeConfigSpec.Builder BUILDER = new ForgeConfigSpec.Builder();
 
+    // ===== 编辑器总开关 =====
+
+    private static final ForgeConfigSpec.BooleanValue EDITOR_ENABLED = BUILDER
+            .comment("编辑器总开关（仅客户端生效；关闭后编辑器按键/本地服务/画面捕获全部不加载）")
+            .define("editorEnabled", true);
+
     // ===== 跳过行为配置 =====
 
     private static final ForgeConfigSpec.IntValue SKIP_HOLD_THRESHOLD_MS = BUILDER
@@ -144,7 +150,8 @@ public class ForgeConfig implements Config.ConfigProvider {
                     TRIGGER_POLL_STRUCTURE.get(),
                     TRIGGER_POLL_GAMESTAGE.get(),
                     CAMERA_CENTER_REPORT_INTERVAL.get(),
-                    RULE_COMMAND_PERMISSION_LEVEL.get()
+                    RULE_COMMAND_PERMISSION_LEVEL.get(),
+                    EDITOR_ENABLED.get()
             );
         } catch (Exception e) {
             // 配置值不可用（TOML 损坏 / 值缺失）→ 本次使用默认值；带路径便于定位
@@ -201,6 +208,10 @@ public class ForgeConfig implements Config.ConfigProvider {
             case "debugLogging" -> {
                 DEBUG_LOGGING.set(value);
                 DEBUG_LOGGING.save();
+            }
+            case "editorEnabled" -> {
+                EDITOR_ENABLED.set(value);
+                EDITOR_ENABLED.save();
             }
         }
     }

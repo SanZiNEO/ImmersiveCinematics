@@ -1,8 +1,9 @@
-package com.immersivecinematics.immersive_cinematics.webui;
+package com.immersivecinematics.immersive_cinematics.editor.shared;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.immersivecinematics.immersive_cinematics.media.video.VideoFiles;
 import com.immersivecinematics.immersive_cinematics.util.LangResources;
 import com.immersivecinematics.immersive_cinematics.util.ResourcePath;
 
@@ -20,7 +21,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * 资源目录服务：WebUI {@code resource.list} 的只读列举（文本 / 图片 / 音频）。
+ * 资源目录服务：WebUI {@code resource.list} 的只读列举（文本 / 图片 / 音频 / 视频）。
  *
  * 列举范围 = {@code <游戏目录>/immersive_cinematics/resource/}（{@link ResourcePath}），
  * 与运行时读取同一份本地资源——编辑器不需要（也不该）走服务器流量。
@@ -35,16 +36,20 @@ public final class ResourceFileService {
 
     /** 文本资源：{@code lang/*.json} 的 key 清单（默认扫描 {@code lang/}） */
     public static final String KIND_LANG = "lang";
-    /** 图片资源：{@code png} / {@code gif}（OVERLAY image 的 {@code path}） */
+    /** 图片资源：{@code png} / {@code gif} / {@code jpg} / {@code jpeg}（OVERLAY image 的 {@code path}） */
     public static final String KIND_IMAGE = "image";
-    /** 音频资源：{@code ogg} / {@code wav}（AUDIO 轨的 {@code sound}，{@code source="file"}） */
+    /** 音频资源：{@code ogg} / {@code wav} 走内存解码，其余走外部解码白名单（AUDIO 轨的 {@code sound}，{@code source="file"}） */
     public static final String KIND_AUDIO = "audio";
+    /** 视频资源：{@code mp4} / {@code webm} / {@code mkv}（{@code VideoFiles} 支持的全部容器） */
+    public static final String KIND_VIDEO = "video";
     /** 全部文件（不按扩展名过滤） */
     public static final String KIND_ALL = "all";
 
-    private static final Set<String> KINDS = Set.of(KIND_LANG, KIND_IMAGE, KIND_AUDIO, KIND_ALL);
-    private static final Set<String> IMAGE_EXT = Set.of("png", "gif");
-    private static final Set<String> AUDIO_EXT = Set.of("ogg", "wav");
+    private static final Set<String> KINDS = Set.of(KIND_LANG, KIND_IMAGE, KIND_AUDIO, KIND_VIDEO, KIND_ALL);
+    /** 静态图片：{@code NativeImage.read} 只解 PNG/JPEG；webp 无法解码，故不列入 */
+    private static final Set<String> IMAGE_EXT = Set.of("png", "gif", "jpg", "jpeg");
+    /** 音频：ogg/wav 内存解码 + ExternalPcmDecode 白名单（mp3/aac/flac/m4a/opus/wma/oga/ogx） */
+    private static final Set<String> AUDIO_EXT = Set.of("ogg", "wav", "mp3", "aac", "flac", "m4a", "opus", "wma", "oga", "ogx");
     /** 与 {@code ScriptFileService.listScripts} 同款深度上限 */
     private static final int MAX_DEPTH = 5;
     /** 列举条数上限（病态目录树兜底） */
@@ -57,9 +62,10 @@ public final class ResourceFileService {
     /**
      * 列举资源（客户端绑定：{@code <游戏目录>/immersive_cinematics/resource/}）。
      *
-     * @param kind {@code lang} / {@code image} / {@code audio} / {@code all}（空 = {@code all}）
+     * @param kind {@code lang} / {@code image} / {@code audio} / {@code video} / {@code all}（空 = {@code all}）
      * @param dir  可选：资源根下的子目录（如 {@code "intro"}），空 = 整棵树（{@code lang} 默认 {@code "lang"}）
-     * @return 响应载荷：{@code {kind, dir, languages[], entries[]}}（lang）或 {@code {kind, dir, files[]}}
+     * @return 响应载荷：{@code {kind, dir, total, truncated, languages[], entries[]}}（lang）
+     *         或 {@code {kind, dir, total, truncated, files[]}}
      * @throws IOException kind 非法或 {@code dir} 越界
      */
     public static JsonObject list(String kind, String dir) throws IOException {
@@ -90,7 +96,7 @@ public final class ResourceFileService {
                 out.add(entry.getKey(), entry.getValue());
             }
         } else {
-            out.add("files", listFiles(root, scope, k));
+            listFiles(out, root, scope, k);
         }
         return out;
     }
@@ -132,24 +138,28 @@ public final class ResourceFileService {
             entries.add(entry);
         }
         out.add("entries", entries);
+        out.addProperty("total", entries.size());
+        out.addProperty("truncated", false);
         return out;
     }
 
     /** 文件列举：相对资源根的路径（与 {@code path} / {@code sound} 字段口径一致），按扩展名过滤 */
-    private static JsonArray listFiles(Path root, Path scope, String kind) throws IOException {
-        JsonArray files = new JsonArray();
-        if (!Files.isDirectory(scope)) return files;
+    private static void listFiles(JsonObject out, Path root, Path scope, String kind) throws IOException {
         List<String> found = new ArrayList<>();
-        try (Stream<Path> walk = Files.walk(scope, MAX_DEPTH)) {
-            for (Path file : walk.filter(Files::isRegularFile).toList()) {
-                if (found.size() >= MAX_FILES) break;
-                if (!matchesKind(file, kind)) continue;
-                found.add(root.relativize(file.toAbsolutePath().normalize()).toString().replace('\\', '/'));
+        if (Files.isDirectory(scope)) {
+            try (Stream<Path> walk = Files.walk(scope, MAX_DEPTH)) {
+                for (Path file : walk.filter(Files::isRegularFile).toList()) {
+                    if (!matchesKind(file, kind)) continue;
+                    found.add(root.relativize(file.toAbsolutePath().normalize()).toString().replace('\\', '/'));
+                }
             }
         }
         found.sort(String::compareTo);
-        for (String f : found) files.add(f);
-        return files;
+        JsonArray files = new JsonArray();
+        out.addProperty("total", found.size());
+        out.addProperty("truncated", found.size() > MAX_FILES);
+        for (int i = 0; i < Math.min(found.size(), MAX_FILES); i++) files.add(found.get(i));
+        out.add("files", files);
     }
 
     private static boolean matchesKind(Path file, String kind) {
@@ -158,7 +168,12 @@ public final class ResourceFileService {
         int dot = name.lastIndexOf('.');
         if (dot < 0 || dot == name.length() - 1) return false;
         String ext = name.substring(dot + 1).toLowerCase(Locale.ROOT);
-        return (KIND_IMAGE.equals(kind) ? IMAGE_EXT : AUDIO_EXT).contains(ext);
+        return switch (kind) {
+            case KIND_IMAGE -> IMAGE_EXT.contains(ext);
+            case KIND_AUDIO -> AUDIO_EXT.contains(ext);
+            case KIND_VIDEO -> VideoFiles.isVideo(name);
+            default -> false;
+        };
     }
 
     // ========== 路径安全 ==========

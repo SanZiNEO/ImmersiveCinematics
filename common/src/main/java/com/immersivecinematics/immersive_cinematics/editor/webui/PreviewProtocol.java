@@ -1,4 +1,4 @@
-package com.immersivecinematics.immersive_cinematics.webui;
+package com.immersivecinematics.immersive_cinematics.editor.webui;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;

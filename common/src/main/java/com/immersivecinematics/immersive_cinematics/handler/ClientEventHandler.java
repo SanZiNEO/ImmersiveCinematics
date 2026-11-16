@@ -6,6 +6,7 @@ import com.immersivecinematics.immersive_cinematics.client.lane.CameraLeasePool;
 import com.immersivecinematics.immersive_cinematics.client.lane.ScriptLaneDriver;
 import com.immersivecinematics.immersive_cinematics.control.CinematicKeyBindings;
 import com.immersivecinematics.immersive_cinematics.control.SkipHudRenderer;
+import com.immersivecinematics.immersive_cinematics.editor.EditorManager;
 import com.immersivecinematics.immersive_cinematics.overlay.CinematicOverlay;
 import com.immersivecinematics.immersive_cinematics.trigger.client.AudioListenerReporter;
 import com.immersivecinematics.immersive_cinematics.trigger.client.CameraCenterReporter;
@@ -58,12 +59,13 @@ public final class ClientEventHandler {
         }
     }
 
-    /** 注册本 mod 的全部按键：跳过键 + WebUI 预览屏与飞控相关按键。 */
+    /** 注册本 mod 的全部按键：跳过键始终注册；编辑器相关按键按总开关门控（关闭时不注册）。 */
     public static void registerKeyMappings(KeyMappingRegistrar registrar) {
         registrar.register(CinematicKeyBindings.SKIP_KEY);
-        // WebUI 预览屏与飞控相关按键（游戏内 Java 编辑器退役后仅剩这些）
+        if (!EditorManager.INSTANCE.isEnabled()) return;
+        // 编辑器相关按键（预览屏打开 + 飞控；游戏内 Java 编辑器退役后仅剩这些）
         registrar.register(CinematicKeyBindings.EDITOR_FLIGHT);
-        registrar.register(CinematicKeyBindings.EDITOR_WEBUI_OPEN);
+        registrar.register(CinematicKeyBindings.EDITOR_OPEN);
         registrar.register(CinematicKeyBindings.EDITOR_FLIGHT_FOV_IN);
         registrar.register(CinematicKeyBindings.EDITOR_FLIGHT_FOV_OUT);
         registrar.register(CinematicKeyBindings.EDITOR_FLIGHT_ZOOM_IN);
@@ -141,6 +143,7 @@ public final class ClientEventHandler {
         // （平台漏发停播 / 进入无世界状态），避免相机状态跨存档残留。
         if (!inWorld && !CameraManager.INSTANCE.isActive()) return;
         try {
+            EditorManager.INSTANCE.onWorldExit();
             if (CameraManager.INSTANCE.isActive()) {
                 CameraManager.INSTANCE.emergencyStop();
             }

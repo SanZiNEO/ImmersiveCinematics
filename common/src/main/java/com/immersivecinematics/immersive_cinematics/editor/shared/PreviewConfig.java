@@ -1,4 +1,4 @@
-package com.immersivecinematics.immersive_cinematics.webui;
+package com.immersivecinematics.immersive_cinematics.editor.shared;
 
 /**
  * 编辑器预览固定参数：1920×1080@60、2s 关键帧、允许 H.264；无 ffmpeg 时回退原始 RGBA。

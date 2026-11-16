@@ -1,6 +1,8 @@
-package com.immersivecinematics.immersive_cinematics.webui;
+package com.immersivecinematics.immersive_cinematics.editor.webui;
 
 import com.google.gson.JsonObject;
+import com.immersivecinematics.immersive_cinematics.api.editor.EditorEndpoint;
+import com.immersivecinematics.immersive_cinematics.editor.shared.PreviewConfig;
 import com.immersivecinematics.immersive_cinematics.media.capture.CaptureHub;
 import com.immersivecinematics.immersive_cinematics.media.capture.CapturedFrame;
 import com.immersivecinematics.immersive_cinematics.media.video.Ffmpeg;
@@ -18,7 +20,7 @@ import java.util.concurrent.Executors;
  * 编辑器预览流：捕获帧 → 每会话 H.264 编码（ffmpeg 不可用/失败时回退原始 RGBA）→ 会话发送队列。
  *
  * <p>线程模型：{@link #onFrame}、{@link #needsFrame}、{@link #setPaused}、{@link #tick}
- * 在渲染线程；{@link #onSessionOpened} / {@link #onSessionClosed} 在 WebSocket 网络线程。共享状态用并发容器 +
+ * 在渲染线程；{@link #onEndpointAttached} / {@link #onEndpointDetached} 在 WebSocket 网络线程。共享状态用并发容器 +
  * 每会话同步块保护。</p>
  *
  * <p>捕获由 {@link CaptureHub} 统一调度：本类只声明是否需要帧与期望规格，帧率节流在
@@ -74,18 +76,16 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
     private PreviewStreamer() {
     }
 
-    /** 新会话登记（WebSocket 升级成功后立即调用）。 */
-    public void onSessionOpened(WebSocketSession session) {
-        if (session == null) return;
-        sessions.put(session, new SessionStream(session));
+    /** 端点登记（WebSocket 升级成功后立即调用）。 */
+    public void onEndpointAttached(EditorEndpoint endpoint) {
+        if (endpoint instanceof WebSocketSession session) sessions.put(session, new SessionStream(session));
     }
 
-    /** 会话关闭：释放该会话编码器与待发帧，不留下编码进程。 */
-    public void onSessionClosed(WebSocketSession session) {
-        if (session == null) return;
-        SessionStream stream = sessions.remove(session);
-        if (stream != null) {
-            stream.closeStream();
+    /** 端点关闭：释放该会话编码器与待发帧，不留下编码进程。 */
+    public void onEndpointDetached(EditorEndpoint endpoint) {
+        if (endpoint instanceof WebSocketSession session) {
+            SessionStream stream = sessions.remove(session);
+            if (stream != null) stream.closeStream();
         }
     }
 
@@ -199,10 +199,11 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
     /**
      * 每渲染帧调用：1s 节流，向每个会话推送 {@code preview.stats}，并落一行限频统计日志。
      *
-     * <p>字段：{@code mode/width/height/fps/encoder/sent/dropped/inputDropped/encoderDropped}。
+     * <p>字段：{@code mode/width/height/fps/encoder/sent/dropped/inputDropped/encoderDropped/captured}。
      * {@code width/height} 是捕获（编码输入）尺寸。
      * {@code sent}/{@code dropped} 来自会话发送队列，{@code inputDropped} 是本层节流丢弃的帧数，
-     * {@code encoderDropped} 是编码器输入队列（容量 1）挤掉的帧数（含已关闭实例的累计）。</p>
+     * {@code encoderDropped} 是编码器输入队列（容量 1）挤掉的帧数（含已关闭实例的累计），
+     * {@code captured} 是捕获层已交付给消费者的帧总数。</p>
      */
     public void tick(Minecraft mc) {
         long now = System.currentTimeMillis();
@@ -240,10 +241,11 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
             data.addProperty("dropped", dropped);
             data.addProperty("inputDropped", inputDropped);
             data.addProperty("encoderDropped", encoderDropped);
+            data.addProperty("captured", CaptureHub.INSTANCE.capturedFrames());
             JsonObject msg = new JsonObject();
             msg.addProperty("type", "preview.stats");
             msg.add("data", data);
-            stream.session.sendText(msg.toString());
+            stream.session.sendState(msg.toString());
         }
 
         ErrorLog.warnRateLimited(LOG_CATEGORY, "preview-stats", STATS_INTERVAL_MS,

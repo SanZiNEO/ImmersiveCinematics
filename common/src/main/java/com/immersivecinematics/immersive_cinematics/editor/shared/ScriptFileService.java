@@ -1,4 +1,4 @@
-package com.immersivecinematics.immersive_cinematics.webui;
+package com.immersivecinematics.immersive_cinematics.editor.shared;
 
 import com.immersivecinematics.immersive_cinematics.script.ScriptTemplate;
 
@@ -20,6 +20,8 @@ import java.util.stream.Stream;
 public final class ScriptFileService {
 
     private static final Path SCRIPTS_DIR = Paths.get("immersive_cinematics", "scripts");
+
+    private static int untitledSeq;
 
     private ScriptFileService() {
     }
@@ -57,9 +59,13 @@ public final class ScriptFileService {
     /**
      * 覆盖写入相对路径脚本，父目录按需创建。
      *
-     * @throws IOException 写入失败，或路径越出 scripts 根
+     * @throws IOException 写入失败、路径为空、非 {@code .json}，或路径越出 scripts 根
      */
     public static void saveScript(String relativePath, String json) throws IOException {
+        if (relativePath == null || relativePath.isBlank()) throw new IOException("script path is empty");
+        if (!relativePath.toLowerCase(java.util.Locale.ROOT).endsWith(".json")) {
+            throw new IOException("script path must end with .json: " + relativePath);
+        }
         Path path = resolveSafe(relativePath);
         if (path.getParent() != null) {
             Files.createDirectories(path.getParent());
@@ -80,6 +86,19 @@ public final class ScriptFileService {
     /** 新建脚本的初始 JSON 文本（模板见 {@link ScriptTemplate}）。 */
     public static String newScriptJson() {
         return ScriptTemplate.newScriptJson();
+    }
+
+    /** scripts 根绝对路径（诊断用，/ 分隔）。 */
+    public static String scriptRootDisplay() {
+        return SCRIPTS_DIR.toAbsolutePath().normalize().toString().replace('\\', '/');
+    }
+
+    /** 唯一临时名：untitled-1.json, untitled-2.json …（同进程不重复，跳过已存在文件）。 */
+    public static synchronized String nextUntitledPath() {
+        while (true) {
+            String candidate = "untitled-" + (++untitledSeq) + ".json";
+            if (!Files.exists(SCRIPTS_DIR.resolve(candidate))) return candidate;
+        }
     }
 
     /** 归一化后校验目标仍落在 scripts 根内，挡掉 {@code ../} 逃逸。 */

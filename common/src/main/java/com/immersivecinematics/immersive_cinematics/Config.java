@@ -11,6 +11,11 @@ package com.immersivecinematics.immersive_cinematics;
  */
 public class Config {
 
+    // ===== 编辑器总开关 =====
+
+    /** 编辑器总开关（仅客户端生效）；关闭时编辑器按键/本地服务/画面捕获/消息处理全部不加载。 */
+    public static boolean editorEnabled = true;
+
     // ===== 跳过行为配置 =====
 
     /** 长按跳过键的判定时间（毫秒），范围 500 ~ 10000，默认 3000 */
@@ -112,11 +117,12 @@ public class Config {
             int triggerPollIntervalStructure,
             int triggerPollIntervalGamestage,
             int cameraCenterReportInterval,
-            int ruleCommandPermissionLevel
+            int ruleCommandPermissionLevel,
+            boolean editorEnabled
     ) {
         /** 使用默认值构造 */
         public static ConfigValues defaults() {
-            return new ConfigValues(3000, true, 100, 95, 90, 50, 90, false, 20, 40, 20, 20, 20, 5, 2);
+            return new ConfigValues(3000, true, 100, 95, 90, 50, 90, false, 20, 40, 20, 20, 20, 5, 2, true);
         }
     }
 
@@ -147,6 +153,7 @@ public class Config {
         triggerPollIntervalGamestage = values.triggerPollIntervalGamestage();
         cameraCenterReportInterval = values.cameraCenterReportInterval();
         ruleCommandPermissionLevel = values.ruleCommandPermissionLevel();
+        editorEnabled = values.editorEnabled();
     }
 
     // ===== ConfigScreen 写入接口 =====
@@ -164,5 +171,10 @@ public class Config {
     public static void setDebugLogging(boolean value) {
         debugLogging = value;
         if (provider != null) provider.setBoolean("debugLogging", value);
+    }
+
+    public static void setEditorEnabled(boolean value) {
+        editorEnabled = value;
+        if (provider != null) provider.setBoolean("editorEnabled", value);
     }
 }

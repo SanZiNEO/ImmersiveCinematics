@@ -1,0 +1,151 @@
+package com.immersivecinematics.immersive_cinematics.editor.shared;
+
+import com.google.gson.JsonObject;
+import com.immersivecinematics.immersive_cinematics.api.CameraState;
+import com.immersivecinematics.immersive_cinematics.api.editor.EditorFlightControl;
+import com.immersivecinematics.immersive_cinematics.api.editor.EditorPush;
+import com.immersivecinematics.immersive_cinematics.camera.CameraManager;
+import com.immersivecinematics.immersive_cinematics.control.FlightModeManager;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * 编辑器飞控适配器：把 {@link EditorFlightControl} 转发到与界面解耦的 {@link FlightModeManager}，
+ * 并记录方向无关的 owner。
+ *
+ * <p>所有者模型：{@code ownerEndpointId == null} 表示「无飞控」或「本地键盘飞控」（游戏内预览屏发起）；
+ * 本地飞控不发 {@code flight.state} / {@code flight.exit}，其 HUD 由屏幕自绘。WebUI 端点飞控按
+ * {@code endpointId} 定向：{@code flight.state} 走 {@link EditorPush#state}，{@code flight.exit} 走
+ * {@link EditorPush#send}（关键文本）。</p>
+ *
+ * <p>线程契约：所有方法只在主线程调用。</p>
+ */
+public final class EditorFlightAdapter implements EditorFlightControl {
+
+    private final EditorPush push;
+    private String ownerEndpointId;
+
+    public EditorFlightAdapter(EditorPush push) {
+        this.push = push;
+    }
+
+    @Override
+    public boolean enter(String endpointId, Double x, Double y, Double z,
+                         Float yaw, Float pitch, Float roll, Float fov, Float zoom, boolean absolute) {
+        if (FlightModeManager.INSTANCE.isActive() || ownerEndpointId != null) return false;
+        CameraState state = CameraManager.INSTANCE.getCameraState();
+        Vec3 pos;
+        float curYaw;
+        float curPitch;
+        float curRoll;
+        float curFov;
+        float curZoom;
+        if (state != null) {
+            pos = state.position();
+            curYaw = state.yaw();
+            curPitch = state.pitch();
+            curRoll = state.roll();
+            curFov = state.fov();
+            curZoom = state.zoom();
+        } else {
+            // 相机未激活时状态为 null：用复位默认值兜底，避免 NPE
+            pos = Vec3.ZERO;
+            curYaw = 0f;
+            curPitch = 0f;
+            curRoll = 0f;
+            curFov = 70f;
+            curZoom = 1f;
+        }
+        Vec3 startPos = new Vec3(
+                x != null ? x : pos.x,
+                y != null ? y : pos.y,
+                z != null ? z : pos.z);
+        FlightModeManager.INSTANCE.enter(
+                startPos,
+                yaw != null ? yaw : curYaw,
+                pitch != null ? pitch : curPitch,
+                roll != null ? roll : curRoll,
+                fov != null ? fov : curFov,
+                zoom != null ? zoom : curZoom,
+                absolute);
+        ownerEndpointId = endpointId;
+        return true;
+    }
+
+    @Override
+    public boolean exit(String endpointId, boolean record) {
+        if (!FlightModeManager.INSTANCE.isActive()) return false;
+        boolean local = ownerEndpointId == null;
+        if (local != (endpointId == null)) return false;
+        if (!local && !ownerEndpointId.equals(endpointId)) return false;
+        FlightModeManager.FlightState finalState = record ? FlightModeManager.INSTANCE.exit() : null;
+        if (!record) FlightModeManager.INSTANCE.cancel();
+        JsonObject data = new JsonObject();
+        data.addProperty("cancelled", !record);
+        if (record && finalState != null) {
+            data.addProperty("x", finalState.pos.x);
+            data.addProperty("y", finalState.pos.y);
+            data.addProperty("z", finalState.pos.z);
+            data.addProperty("yaw", finalState.yaw);
+            data.addProperty("pitch", finalState.pitch);
+            data.addProperty("roll", finalState.roll);
+            data.addProperty("fov", finalState.fov);
+            data.addProperty("zoom", finalState.zoom);
+            data.addProperty("absolute", FlightModeManager.INSTANCE.isModeAbsolute());
+            // RELATIVE 写回需要基准点：当前玩家位置
+            Minecraft mc = Minecraft.getInstance();
+            Vec3 base = mc.player != null ? mc.player.position() : Vec3.ZERO;
+            data.addProperty("baseX", base.x);
+            data.addProperty("baseY", base.y);
+            data.addProperty("baseZ", base.z);
+        }
+        JsonObject msg = new JsonObject();
+        msg.addProperty("type", "flight.exit");
+        msg.add("data", data);
+        if (ownerEndpointId != null) {
+            push.send(ownerEndpointId, msg.toString());
+        }
+        ownerEndpointId = null;
+        return true;
+    }
+
+    @Override
+    public boolean isActive() {
+        return FlightModeManager.INSTANCE.isActive();
+    }
+
+    @Override
+    public String ownerEndpointId() {
+        return ownerEndpointId;
+    }
+
+    @Override
+    public FlightState state() {
+        if (!FlightModeManager.INSTANCE.isActive()) return null;
+        FlightModeManager.FlightState state = FlightModeManager.INSTANCE.getState();
+        return new FlightState(
+                state.pos.x,
+                state.pos.y,
+                state.pos.z,
+                state.yaw,
+                state.pitch,
+                state.roll,
+                state.fov,
+                state.zoom,
+                FlightModeManager.INSTANCE.isModeAbsolute());
+    }
+
+    /**
+     * 端点 detach 时撤销其飞控所有权：仅当该端点就是当前 owner 时取消飞控并清空 owner。
+     *
+     * <p>非 owner 端点 detach 不影响飞控；本地飞控（{@code ownerEndpointId == null}）只能用
+     * {@code endpointId == null} 撤销。</p>
+     */
+    public void revokeOwner(String endpointId) {
+        if (!java.util.Objects.equals(endpointId, ownerEndpointId)) return;
+        if (FlightModeManager.INSTANCE.isActive()) {
+            FlightModeManager.INSTANCE.cancel();
+        }
+        ownerEndpointId = null;
+    }
+}

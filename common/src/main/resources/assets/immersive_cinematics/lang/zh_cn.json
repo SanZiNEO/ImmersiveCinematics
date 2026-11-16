@@ -1,7 +1,7 @@
 {
     "key.immersive_cinematics.skip":  "跳过",
     "key.immersive_cinematics.editor.flight":  "飞行取景",
-    "key.immersive_cinematics.editor.webui_open":  "打开 WebUI 编辑器",
+    "key.immersive_cinematics.editor.open":  "打开编辑器",
     "key.immersive_cinematics.editor.flight.fov_in":  "飞行 FOV +",
     "key.immersive_cinematics.editor.flight.fov_out":  "飞行 FOV -",
     "key.immersive_cinematics.editor.flight.zoom_in":  "飞行缩放 +",

@@ -242,6 +242,11 @@ public final class CaptureHub {
         return droppedFrames;
     }
 
+    /** 已交付给消费者的帧总数（等于最近一帧的 frameId + 1）；渲染线程读。 */
+    public long capturedFrames() {
+        return nextFrameId;
+    }
+
     /** 释放 FBO / PBO / 缓冲池；幂等，可在渲染线程重复调用。 */
     public void close() {
         closed = true;

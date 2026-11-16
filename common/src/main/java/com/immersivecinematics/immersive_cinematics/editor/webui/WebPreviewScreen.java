@@ -1,27 +1,21 @@
-package com.immersivecinematics.immersive_cinematics.webui;
+package com.immersivecinematics.immersive_cinematics.editor.webui;
 
-import com.immersivecinematics.immersive_cinematics.api.CameraApi;
-import com.immersivecinematics.immersive_cinematics.api.CameraState;
+import com.immersivecinematics.immersive_cinematics.api.editor.EditorMode;
 import com.immersivecinematics.immersive_cinematics.camera.CameraManager;
 import com.immersivecinematics.immersive_cinematics.control.CinematicKeyBindings;
 import com.immersivecinematics.immersive_cinematics.control.FlightModeManager;
-import com.immersivecinematics.immersive_cinematics.media.capture.CaptureHub;
+import com.immersivecinematics.immersive_cinematics.editor.EditorManager;
+import com.immersivecinematics.immersive_cinematics.editor.shared.WebEditorApi;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -39,9 +33,6 @@ import java.util.List;
  */
 public class WebPreviewScreen extends Screen {
 
-    /** 当前打开的 WebPreviewScreen 实例，供静态飞控请求广播退出状态 */
-    private static WebPreviewScreen activeScreen;
-
     /** 飞控状态广播节流：100ms 一次，避免每帧 JSON 刷屏导致 CPU 高负载 */
     private long lastFlightStateBroadcast;
     /** 播放状态广播节流：50ms 一次（约 20Hz） */
@@ -54,11 +45,15 @@ public class WebPreviewScreen extends Screen {
 
     @Override
     protected void init() {
-        activeScreen = this;
-        WebEditorServer.INSTANCE.start();
-        // 捕获由 CaptureHub 统一调度；resize 会重复 init()，register 幂等。
-        CaptureHub.INSTANCE.register(PreviewStreamer.INSTANCE);
-        if (minecraft.player != null) {
+        if (!EditorManager.INSTANCE.isEnabled()) return;
+        if (!EditorManager.INSTANCE.open(EditorMode.WEBUI)) {
+            if (minecraft != null && minecraft.player != null) {
+                minecraft.player.displayClientMessage(
+                        Component.translatable("message.immersive_cinematics.webui_not_running"), false);
+            }
+            return;
+        }
+        if (minecraft != null && minecraft.player != null) {
             if (WebEditorServer.INSTANCE.hasClients()) {
                 minecraft.player.displayClientMessage(
                         Component.translatable("message.immersive_cinematics.webui_connected"), false);
@@ -71,6 +66,7 @@ public class WebPreviewScreen extends Screen {
 
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+        if (!EditorManager.INSTANCE.isEnabled()) return;
         minecraft.renderBuffers().bufferSource().endBatch();
 
         // 只有「编辑器播放已激活且暂停」才停流；普通游戏画面与飞控模式都要持续出画面。
@@ -106,29 +102,26 @@ public class WebPreviewScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        // F9 / ESC 关闭 WebUI 编辑器
-        if (CinematicKeyBindings.EDITOR_WEBUI_OPEN.matches(keyCode, scanCode)) {
+        // F6 / ESC 关闭编辑器
+        if (CinematicKeyBindings.EDITOR_OPEN.matches(keyCode, scanCode)) {
             onClose();
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             // 飞控模式下 ESC = 取消并恢复初始值
             if (FlightModeManager.INSTANCE.isActive()) {
-                FlightModeManager.INSTANCE.cancel();
-                broadcastFlightExit(true);
+                exitFlight(false);
                 return true;
             }
             onClose();
             return true;
         }
 
-        // F7 切换飞控模式（进入/退出）
+        // F7 退出飞控模式（进入由前端指令触发）
         if (CinematicKeyBindings.EDITOR_FLIGHT.matches(keyCode, scanCode)) {
             if (FlightModeManager.INSTANCE.isActive()) {
-                FlightModeManager.INSTANCE.exit();
-                broadcastFlightExit(false);
+                exitFlight(true);
             }
-            // 进入飞控模式由前端指令触发（editor.enter_flight_mode），这里只处理退出
             return true;
         }
 
@@ -151,61 +144,13 @@ public class WebPreviewScreen extends Screen {
     }
 
     /**
-     * 前端请求进入飞控模式。
-     *
-     * 默认以当前实际相机为取景起点（与 Java 编辑器一致）；前端显式提供的字段
-     * （{@code x/y/z/yaw/pitch/roll/fov/zoom}，null 表示未提供）覆盖对应默认值，
-     * 未提供的字段才回落到当前相机状态。{@code absolute} 只作为飞控会话的坐标模式标记
-     * 转发给 {@link FlightModeManager}，不参与坐标解释。
+     * 退出飞控：{@code ownerEndpointId()} 非空 = WebUI 端点飞控，交适配器定向发送 flight.exit；
+     * null = 本地键盘飞控或已无 owner，直接取消。
      */
-    public static void enterFlightMode(Double x, Double y, Double z, Float yaw, Float pitch,
-                                       Float roll, Float fov, Float zoom, boolean absolute) {
-        CameraApi cam = CameraManager.INSTANCE;
-        CameraState state = cam.getCameraState();
-        Vec3 pos;
-        float curYaw, curPitch, curRoll, curFov, curZoom;
-        if (state != null) {
-            pos = state.position();
-            curYaw = state.yaw();
-            curPitch = state.pitch();
-            curRoll = state.roll();
-            curFov = state.fov();
-            curZoom = state.zoom();
-        } else {
-            // 相机未激活时状态为 null：用复位默认值兜底，避免 NPE
-            pos = Vec3.ZERO;
-            curYaw = 0f;
-            curPitch = 0f;
-            curRoll = 0f;
-            curFov = 70f;
-            curZoom = 1f;
-        }
-        // 前端显式提供的字段优先，其余回落当前相机状态
-        Vec3 startPos = new Vec3(
-                x != null ? x : pos.x,
-                y != null ? y : pos.y,
-                z != null ? z : pos.z);
-        FlightModeManager.INSTANCE.enter(
-                startPos,
-                yaw != null ? yaw : curYaw,
-                pitch != null ? pitch : curPitch,
-                roll != null ? roll : curRoll,
-                fov != null ? fov : curFov,
-                zoom != null ? zoom : curZoom,
-                absolute
-        );
-    }
-
-    /** 前端请求退出/取消飞控，并向 WebUI 广播结果 */
-    public static void requestFlightExit(boolean record) {
-        if (activeScreen == null || !FlightModeManager.INSTANCE.isActive()) return;
-        if (record) {
-            FlightModeManager.INSTANCE.exit();
-            activeScreen.broadcastFlightExit(false);
-        } else {
-            FlightModeManager.INSTANCE.cancel();
-            activeScreen.broadcastFlightExit(true);
-        }
+    private static void exitFlight(boolean record) {
+        String owner = EditorManager.INSTANCE.flight().ownerEndpointId();
+        if (owner != null) EditorManager.INSTANCE.flight().exit(owner, record);
+        else if (FlightModeManager.INSTANCE.isActive()) FlightModeManager.INSTANCE.cancel();
     }
 
     /** WebUI 自己的飞控 UI：叠加在游戏原生画面上，只画 HUD 和按键提示，不重复画低分辨率预览 */
@@ -275,8 +220,10 @@ public class WebPreviewScreen extends Screen {
         }
     }
 
-    /** 广播飞控模式下的实时相机状态 */
+    /** 把飞控实时相机状态定向发给飞控发起端点（本地键盘飞控不发） */
     private void broadcastFlightState() {
+        String owner = EditorManager.INSTANCE.flight().ownerEndpointId();
+        if (owner == null) return;
         FlightModeManager.FlightState state = FlightModeManager.INSTANCE.getState();
         JsonObject data = new JsonObject();
         data.addProperty("x", state.pos.x);
@@ -287,39 +234,10 @@ public class WebPreviewScreen extends Screen {
         data.addProperty("roll", state.roll);
         data.addProperty("fov", state.fov);
         data.addProperty("zoom", state.zoom);
-        broadcast("flight.state", data);
-    }
-
-    /** 广播飞控模式退出（携带最终参数 + 相对模式基准点） */
-    private void broadcastFlightExit(boolean cancelled) {
-        JsonObject data = new JsonObject();
-        data.addProperty("cancelled", cancelled);
-        if (!cancelled) {
-            FlightModeManager.FlightState state = FlightModeManager.INSTANCE.getState();
-            data.addProperty("x", state.pos.x);
-            data.addProperty("y", state.pos.y);
-            data.addProperty("z", state.pos.z);
-            data.addProperty("yaw", state.yaw);
-            data.addProperty("pitch", state.pitch);
-            data.addProperty("roll", state.roll);
-            data.addProperty("fov", state.fov);
-            data.addProperty("zoom", state.zoom);
-            data.addProperty("absolute", FlightModeManager.INSTANCE.isModeAbsolute());
-            // RELATIVE 写回需要基准点：当前玩家位置/触发点
-            Minecraft mc = Minecraft.getInstance();
-            Vec3 base = mc.player != null ? mc.player.position() : Vec3.ZERO;
-            data.addProperty("baseX", base.x);
-            data.addProperty("baseY", base.y);
-            data.addProperty("baseZ", base.z);
-        }
-        broadcast("flight.exit", data);
-    }
-
-    private void broadcast(String type, JsonObject data) {
         JsonObject msg = new JsonObject();
-        msg.addProperty("type", type);
-        if (data != null) msg.add("data", data);
-        WebEditorServer.INSTANCE.broadcastText(msg.toString());
+        msg.addProperty("type", "flight.state");
+        msg.add("data", data);
+        EditorManager.INSTANCE.push().state(owner, msg.toString());
     }
 
     @Override
@@ -335,16 +253,8 @@ public class WebPreviewScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (FlightModeManager.INSTANCE.isActive()) {
-            FlightModeManager.INSTANCE.cancel();
-        }
-        if (activeScreen == this) activeScreen = null;
-        CameraManager.INSTANCE.exitPreview();
-        PreviewStreamer.INSTANCE.close();
-        WebEditorServer.INSTANCE.stop();
+        EditorManager.INSTANCE.close();
         CinematicKeyBindings.notifyEditorClosed();
-        if (minecraft != null) {
-            minecraft.setScreen(null);
-        }
+        if (minecraft != null) minecraft.setScreen(null);
     }
 }

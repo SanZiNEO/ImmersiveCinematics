@@ -1,4 +1,4 @@
-package com.immersivecinematics.immersive_cinematics.webui;
+package com.immersivecinematics.immersive_cinematics.editor.shared;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;

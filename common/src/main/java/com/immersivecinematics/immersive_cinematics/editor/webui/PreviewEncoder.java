@@ -1,4 +1,4 @@
-package com.immersivecinematics.immersive_cinematics.webui;
+package com.immersivecinematics.immersive_cinematics.editor.webui;
 
 import com.immersivecinematics.immersive_cinematics.media.capture.CapturedFrame;
 import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
