@@ -12,6 +12,22 @@ REPO_ROOT = DEVTOOLS_DIR.parents[1]
 FABRIC_RUN = REPO_ROOT / "fabric" / "run"
 FORGE_RUN = REPO_ROOT / "forge" / "run"
 
+#: 受支持的加载器。Fabric 是原有默认路径；Forge 走 FG6 的 ``:forge:Client`` 任务。
+LOADERS = ("fabric", "forge")
+
+#: Forge Gradle 工程与客户端运行任务名（FG6 按 runs 配置名注册，不是 loom 的 runClient）
+FORGE_PROJECT = ":forge"
+FORGE_CLIENT_TASK = "Client"
+
+
+def run_dir_for(loader: str) -> Path:
+    """按加载器返回对应的开发运行目录。"""
+    if loader == "forge":
+        return FORGE_RUN
+    if loader == "fabric":
+        return FABRIC_RUN
+    raise ValueError(f"未知加载器：{loader!r}（支持：{', '.join(LOADERS)}）")
+
 # 装置默认 run dir（第二/第三个客户端放这里，避免与 fabric/run 抢文件）
 ICDEV_HOME = Path(os.environ.get("ICDEV_HOME", "E:/tmp/icdev"))
 DEFAULT_SERVER_DIR = ICDEV_HOME / "server"

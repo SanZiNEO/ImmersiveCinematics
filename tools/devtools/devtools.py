@@ -65,6 +65,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 import unicodedata
@@ -84,15 +85,22 @@ from icdev.paths import (
     DEFAULT_SERVER_DIR,
     FABRIC_RUN,
     FORGE_RUN,
+    FORGE_CLIENT_TASK,
+    FORGE_PROJECT,
     ICDEV_HOME,
+    LOADERS,
     REPO_ROOT,
     SNAPSHOT_ROOT,
+    run_dir_for,
 )
 
 # ---------------------------------------------------------------- 路径与常量
 
 ROOT = REPO_ROOT
-RUN = Path(os.environ.get("IC_RUN_DIR") or FABRIC_RUN)
+
+#: 当前 CLI 选中的加载器；main() 解析 --loader 后由 ``_apply_loader`` 重置下面的 run dir。
+LOADER = os.environ.get("IC_LOADER") or "fabric"
+RUN = Path(os.environ.get("IC_RUN_DIR") or run_dir_for(LOADER))
 LOG = RUN / "logs" / "latest.log"
 DIAG = RUN / "immersive_cinematics" / "diagnostics"
 SESSIONS = DIAG / "sessions"
@@ -117,6 +125,22 @@ PERF_KEYS = re.compile(
     r"valid|data sufficiency|lane rows|lane failure|game_render|lane_total"
     r"|composite_total|frame_interval"
 )
+
+
+def _apply_loader(loader: str) -> None:
+    """按加载器重算本命令使用的 run dir 及派生路径。Fabric 为默认，行为与原先一致。"""
+    global LOADER, RUN, LOG, DIAG, SESSIONS, SCRIPTS, DEVTOOLS_RUN, IRIS
+    LOADER = loader
+    if os.environ.get("IC_RUN_DIR"):
+        RUN = Path(os.environ["IC_RUN_DIR"])
+    else:
+        RUN = run_dir_for(loader)
+    LOG = RUN / "logs" / "latest.log"
+    DIAG = RUN / "immersive_cinematics" / "diagnostics"
+    SESSIONS = DIAG / "sessions"
+    SCRIPTS = RUN / "immersive_cinematics" / "scripts"
+    DEVTOOLS_RUN = RUN / "dev-tools"
+    IRIS = RUN / "config" / "iris.properties"
 
 
 # ---------------------------------------------------------------- 小工具
@@ -244,7 +268,7 @@ def _role_matches(role: str, target: str) -> bool:
 
 # ---------------------------------------------------------------- 装置接线
 
-def _rig_for_window(pid=None):
+def _rig_for_window(pid=None, run_dir: Path | None = None):
     """把一个已在运行的 Minecraft 窗口装配成单客户端 Rig。
 
     icdev.rig 没有「接管已有进程」的公开入口，而本任务约定不改 icdev/*；
@@ -253,7 +277,7 @@ def _rig_for_window(pid=None):
     window = win32.find_window(pid)
     rig = ic_rig.get_rig()
     rig._clients = [
-        ic_rig._Client(name="cli", run_dir=RUN, pid=window.pid, ready=True)
+        ic_rig._Client(name="cli", run_dir=Path(run_dir or RUN), pid=window.pid, ready=True)
     ]
     rig._state = "ready"
     return rig
@@ -379,7 +403,7 @@ def cmd_trace(out=None, lines=None, follow=False, pattern="[G-TEST]") -> int:
 
 
 def cmd_where() -> int:
-    data = ic_info.where()
+    data = ic_info.where(run_dir=RUN)
     pos = data.get("pos")
     pos_text = ", ".join(f"{value:g}" for value in pos) if isinstance(pos, list) else None
     print(
@@ -440,7 +464,7 @@ def cmd_analyze(session=None) -> int:
 
 
 def cmd_doctor() -> int:
-    data = ic_info.doctor()
+    data = ic_info.doctor(run_dir=RUN)
     rows: list[tuple[str, str]] = []
 
     windows = data.get("windows") or []
@@ -813,7 +837,90 @@ def _launch_client(
     return proc
 
 
-def cmd_client(world: str, username: str, maximize_hint: bool = True) -> int:
+FORGE_CLIENT_LOG_NAME = "icdev-client-forge.out"
+
+
+def _safe_java_procs() -> list[process.RawProc]:
+    try:
+        return process.list_java_processes(use_cache=False)
+    except IcdError:
+        return []
+
+
+def _discover_forge_pids(timeout_s: float) -> dict[str, int | None]:
+    """启动后轮询 java 进程，分离出 ModLauncher 游戏进程与 gradle 包装进程。
+
+    - game：命令行含 ModLauncher 入口 / ``forgeclientuserdev`` 的游戏 JVM；
+    - gradle：命令行含 ``org.gradle.launcher`` 或我们的 init script 路径的包装 JVM。
+    探测不到不报错，返回 ``None`` 由调用方降级为只看日志。
+    """
+    deadline = time.monotonic() + timeout_s
+    game: int | None = None
+    gradle: int | None = None
+    init_marker = "forge-launch.init.gradle"
+    while time.monotonic() < deadline:
+        for raw in _safe_java_procs():
+            cl = raw.cmdline
+            if "cpw.mods.modlauncher.Launcher" in cl or "forgeclientuserdev" in cl:
+                game = game or raw.pid
+            elif "org.gradle.launcher" in cl or init_marker in cl:
+                gradle = gradle or raw.pid
+        if game is not None:
+            break
+        time.sleep(0.5)
+    return {"game": game, "gradle": gradle}
+
+
+def _launch_forge_client(world: str, maximize_hint: bool = True) -> subprocess.Popen:
+    """走 FG6 的 ``:forge:Client`` 任务起 Forge 开发客户端（不做 loom 式直启 dump）。
+
+    gradlew 在仓库根执行；游戏工作目录由 FG6 RunConfig 指向 ``forge/run``。
+    """
+    FORGE_RUN.mkdir(parents=True, exist_ok=True)
+    (FORGE_RUN / "logs").mkdir(parents=True, exist_ok=True)
+
+    init_script = launch.prepare_forge_init_script(world)
+    cmd = launch.build_forge_client_cmd(init_script)
+    launch.record_forge_spec(cmd, world)
+
+    baseline = {item.pid for item in _safe_java_procs()}
+    log_path = FORGE_RUN / "logs" / FORGE_CLIENT_LOG_NAME
+    proc = launch.spawn(cmd, REPO_ROOT, log_path)
+
+    print(
+        f"[client:forge] world={world} gradlePid={proc.pid} "
+        f"task={FORGE_PROJECT}:{FORGE_CLIENT_TASK}",
+        flush=True,
+    )
+    print(
+        f"[client:forge] 启动日志：{rel(log_path)}（游戏日志："
+        f"{rel(FORGE_RUN / 'logs' / 'latest.log')}，用 `ic --loader forge tail` 看）",
+        flush=True,
+    )
+    print("[client:forge] 后台运行，命令已返回（进程不会随本命令退出）", flush=True)
+
+    pids = _discover_forge_pids(timeout_s=90.0)
+    if pids["game"] is not None and pids["game"] not in baseline:
+        _remember(pids["game"], "client", FORGE_RUN)
+        print(f"[client:forge] 游戏进程 pid={pids['game']}", flush=True)
+    else:
+        print(
+            "[client:forge] 暂未探测到 ModLauncher 游戏进程（稍后用 `ic ps` / `ic tail` 观察）",
+            file=sys.stderr,
+            flush=True,
+        )
+    if pids["gradle"] is not None and pids["gradle"] not in baseline:
+        _remember(pids["gradle"], "client:forge-gradle", FORGE_RUN)
+
+    if maximize_hint:
+        print("[client:forge] 窗口出现后用 `ic max` 最大化", flush=True)
+    return proc
+
+
+def cmd_client(world: str, username: str, loader: str, maximize_hint: bool = True) -> int:
+    if loader == "forge":
+        _launch_forge_client(world, maximize_hint=maximize_hint)
+        return 0
     _launch_client(world, username=username, maximize_hint=maximize_hint)
     return 0
 
@@ -917,6 +1024,12 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--pid", type=int, default=None, help="多个 Minecraft 窗口时指定目标")
+    parser.add_argument(
+        "--loader",
+        choices=LOADERS,
+        default=None,
+        help="选择加载器：fabric（默认）/ forge；观察类命令据此选对应的 run dir",
+    )
     sub = parser.add_subparsers(dest="action", required=True)
 
     # 控制
@@ -997,6 +1110,12 @@ def _build_parser() -> argparse.ArgumentParser:
     child = sub.add_parser("client", help="后台启动客户端并直进世界")
     child.add_argument("world", nargs="?", default=DEFAULT_WORLD)
     child.add_argument(
+        "--loader",
+        choices=LOADERS,
+        default=None,
+        help="选择加载器：fabric（默认）/ forge（走 :forge:Client 任务）",
+    )
+    child.add_argument(
         "--offline",
         action="store_true",
         help="兼容保留：直启路径固定以 --offline 构建 common jar",
@@ -1023,8 +1142,22 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _auto_loader() -> str:
+    """没有显式 --loader / 环境变量时，按当前存活的游戏进程推断加载器。"""
+    try:
+        procs = process.list_java_processes(use_cache=False)
+    except IcdError:
+        return "fabric"
+    for raw in procs:
+        if "cpw.mods.modlauncher.Launcher" in raw.cmdline or "forgeclientuserdev" in raw.cmdline:
+            return "forge"
+    return "fabric"
+
+
 def _dispatch(args: argparse.Namespace) -> int:
     action = args.action
+    loader = getattr(args, "loader", None) or os.environ.get("IC_LOADER") or _auto_loader()
+    _apply_loader(loader)
 
     if action == "list":
         return cmd_list()
@@ -1043,7 +1176,7 @@ def _dispatch(args: argparse.Namespace) -> int:
     if action == "analyze":
         return cmd_analyze(args.session)
     if action == "client":
-        return cmd_client(args.world, args.username, not args.no_maximize)
+        return cmd_client(args.world, args.username, loader, not args.no_maximize)
     if action == "server":
         return cmd_server(args.world)
     if action == "max":

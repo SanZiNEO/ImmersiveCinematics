@@ -168,6 +168,86 @@ alias ic='E:/Documents/GitHub/ImmersiveCinematics/tools/devtools/.venv/Scripts/p
 classpath 并缓存到 `E:/tmp/icdev/launch-spec.json`，之后直接 `java -cp` 起进程，
 多开时不会抢 gradle 锁。`--offline` 是兼容参数——直启路径的构建固定带 `--offline`。
 
+### Forge 客户端（`--loader forge`）
+
+```bash
+ic client "新的世界" --loader forge     # 走 FG6 的 :forge:Client 任务，工作目录 forge/run
+ic --loader forge ps                    # 观察类命令按加载器选对应 run dir
+ic --loader forge tail 40
+ic --loader forge --pid <forge-pid> key f6
+```
+
+- Forge 走 FG6 任务直启（不做 loom 式 classpath dump）：`gradlew :forge:Client -I
+  <临时 init script> --offline --no-daemon`。临时 init script 在任务图就绪后把
+  `--quickPlaySingleplayer <世界>` 追加到 JavaExec 程序参数；真实命令记录在
+  `E:/tmp/icdev/launch-spec-forge.json`。
+- 启动日志 `forge/run/logs/icdev-client-forge.out`，游戏日志 `forge/run/logs/latest.log`；
+  游戏进程命令行含 ModLauncher 入口（`cpw.mods.modlauncher.Launcher` /
+  `forgeclientuserdev`），`ic ps` 据此识别为 `client`。
+- **单端口约束**：WebUI 服务端口 8765 在模组侧硬编码、不可配置，Fabric 与 Forge
+  不能同时监听。需要先停掉占用 8765 的另一端，再在目标客户端按 F6；否则目标侧
+  日志会出现 `[IC-WebUI] failed to start server: Address already in use: bind`。
+- **token 文件不按 run 目录分开**：模组与编辑器都按 `user.home`（`os.homedir()`）
+  解析，默认同一文件 `C:\Users\yjsng\.immersivecinematics\webui-token`；可用环境变量
+  `IC_WEBUI_TOKEN_FILE` 覆盖路径（两侧同名）。每次 `start()` 重新随机生成 32 字节 token
+  并覆盖该文件，`stop()` 删除；编辑器每次连接/重连前要重读文件，不能复用旧 token。
+
+#### Forge 全流程验收命令清单（8765 释放后照抄执行）
+
+> `ic` = `E:\Documents\GitHub\ImmersiveCinematics\tools\devtools\.venv\Scripts\python.exe
+> E:\Documents\GitHub\ImmersiveCinematics\tools\devtools\devtools.py`。Forge 必须严格串行在
+> Fabric E2E 之后：`icdev` 的 rig-down 会连带带走我方客户端，且 8765 只有单端口。
+
+前置语料（已落地，无需重复）：`forge/run/immersive_cinematics/scripts/13/` 15 份正例；
+资源根 `forge/run/immersive_cinematics/resource/` 含 `1_reverb_part1.ogg`、`AZUL.cube`。
+
+```powershell
+# 0. 确认 8765 空闲（期望无 LISTENING 输出；若被 KnotClient 占用，等 Fabric E2E 收尾，不要杀非我方进程）
+netstat -ano | Select-String ':8765.*LISTENING'
+
+# 1. 后台重启 Forge 客户端，直进世界（底层 = gradlew :forge:Client -I <init script> --offline --no-daemon）
+ic client "新的世界" --loader forge
+
+# 2. 等窗口与世界就绪：标题含 "Forge 1.20.1"，where 返回世界/坐标/维度
+ic list                       # 记下 Forge 窗口 pid
+ic ps                         # 该 pid role=client（modlauncher / forgeclientuserdev）
+ic --loader forge where       # world / pos / dim=overworld 非空
+ic --loader forge tail 40     # 看到 Preparing start region for dimension minecraft:overworld
+
+# 3. 再次确认 8765 空闲，然后对 Forge pid 按 F6
+netstat -ano | Select-String ':8765.*LISTENING'
+ic --loader forge --pid <forge-pid> key f6
+
+# 4. 校验 WebUI 启动：日志出现 server started，netstat 归属 Forge pid（不是 KnotClient）
+ic --loader forge tail 40
+#    期望行：[IC-WebUI] server started at 127.0.0.1:8765 (token file: C:\Users\yjsng\.immersivecinematics\webui-token)
+netstat -ano | Select-String ':8765.*LISTENING'
+
+# 5. 读 token 文件元数据（只看 Length / LastWriteTime，不要输出 token 明文）
+Get-Item C:\Users\yjsng\.immersivecinematics\webui-token | Select-Object Length, LastWriteTime
+#    期望 Length=64，LastWriteTime 晚于本次 F6
+```
+
+编辑器 E2E 连接与播放（编辑器侧驱动，canvas 取样 op 名由预览子代理提供）：
+
+- 连接 `ws://127.0.0.1:8765/ws?token=...`，token 取自上面同一文件；连接前重读文件。
+- 播放脚本：`min-tracks`、`full-showcase`（`scripts/13/` 下）。
+- 断言项：**connected**（握手 101、token 通过）→ **播放推进**（时间轴/片段状态变化）→
+  **canvas 非空**（取样 op 待补）。
+- CLI 兜底手动播放/停止：
+  ```powershell
+  ic --loader forge --pid <forge-pid> play min-tracks
+  ic --loader forge --pid <forge-pid> play full-showcase
+  ic --loader forge --pid <forge-pid> stop
+  ```
+
+排障对照（跑不通时按断点对号入座，不要写成「环境不具备」）：
+
+- F6 后日志 `Address already in use: bind`：8765 仍被另一端占用，串行化未到位。
+- `failed to write token file <path>`：token 目录不可写。
+- 编辑器接不上：先核对编辑器读到的 token 文件路径与上面是否一致（`IC_WEBUI_TOKEN_FILE`
+  是否被设成别的路径），连接前是否重读了 F6 后轮换的新 token。
+
 ### 自检
 
 | 命令 | 作用 |

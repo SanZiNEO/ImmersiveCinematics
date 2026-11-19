@@ -71,9 +71,9 @@ def _window_entry(win) -> dict | None:
 
 # ---------------------------------------------------------------- doctor
 
-def doctor(project_root: Path = REPO_ROOT) -> dict:
+def doctor(project_root: Path = REPO_ROOT, run_dir: Path | None = None) -> dict:
     project_root = Path(project_root)
-    run = _run_dir(project_root)
+    run = Path(run_dir) if run_dir is not None else _run_dir(project_root)
     issues: list[str] = []
 
     windows: list[dict] = []
@@ -249,9 +249,9 @@ def _latest_save(saves: Path) -> Path | None:
     return max(dirs, key=mtime)
 
 
-def where(project_root: Path = REPO_ROOT) -> dict:
+def where(project_root: Path = REPO_ROOT, run_dir: Path | None = None) -> dict:
     project_root = Path(project_root)
-    run = _run_dir(project_root)
+    run = Path(run_dir) if run_dir is not None else _run_dir(project_root)
     issues: list[str] = []
 
     world: str | None = None

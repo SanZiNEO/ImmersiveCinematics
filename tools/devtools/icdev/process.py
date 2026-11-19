@@ -38,10 +38,14 @@ IS_WINDOWS = sys.platform == "win32"
 CACHE_TTL = 2.0
 PS_TIMEOUT = 20.0
 
-# 只按这两个类名判角色；不要再加 devlaunchinjector（见模块 docstring）
+# 只按入口类名/启动目标判角色；不要再加 devlaunchinjector（见模块 docstring）。
+# Forge 开发客户端由 ModLauncher 拉起（主类 cpw.mods.modlauncher.Launcher，
+# 启动目标 forgeclientuserdev）；与 Fabric 的 Knot* 不重叠。
 ROLE_MARKERS: tuple[tuple[str, str], ...] = (
     ("KnotServer", "server"),
     ("KnotClient", "client"),
+    ("cpw.mods.modlauncher.Launcher", "client"),
+    ("forgeclientuserdev", "client"),
 )
 
 _PS_SCRIPT = (
@@ -187,9 +191,9 @@ def list_java_processes(use_cache: bool = True) -> list[RawProc]:
 # ---------------------------------------------------------------- 角色与哈希
 
 def role_of(cmdline: str) -> Optional[str]:
-    """从命令行判角色：``KnotServer`` → server，``KnotClient`` → client，其余 → None。
+    """从命令行判角色：``KnotServer`` → server，``KnotClient`` / ModLauncher(Forge) → client，其余 → None。
 
-    只认这两个类名；``devlaunchinjector`` 同时出现在服务端和客户端里，**不可用于判角色**。
+    只认入口类名/启动目标；``devlaunchinjector`` 同时出现在服务端和客户端里，**不可用于判角色**。
     """
     if not cmdline:
         return None

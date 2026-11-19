@@ -46,6 +46,11 @@ COMMON_SRC_DIR = REPO_ROOT / "common" / "src"
 DUMP_TASK = "runClient"
 FABRIC_PROJECT = ":fabric"
 
+#: Forge 走 FG6 任务直启（不做 loom 式 classpath dump）。任务名见 paths.FORGE_CLIENT_TASK。
+FORGE_SPEC_PATH = ICDEV_HOME / "launch-spec-forge.json"
+FORGE_PROJECT = ":forge"
+FORGE_CLIENT_TASK = "Client"
+
 #: gradle 单次调用上限（首次配置可能很慢）
 GRADLE_TIMEOUT_S = 900.0
 
@@ -535,6 +540,87 @@ def build_server_cmd(spec: LaunchSpec, run_dir: Path) -> list[str]:
         spec.main,
         "nogui",
     ]
+
+
+# ---------------------------------------------------------------- Forge（FG6 任务直启）
+
+
+def _groovy_literal(text: str) -> str:
+    """把 Python 字符串转成 Groovy 单引号字符串字面量（转义反斜杠与单引号）。"""
+    escaped = text.replace("\\", "\\\\").replace("'", "\\'")
+    return f"'{escaped}'"
+
+
+def prepare_forge_init_script(world: str | None) -> Path:
+    """生成临时 init script：在任务图就绪后给 FG6 ``Client`` 追加 quickPlay 进世界参数。
+
+    FG6 的运行参数在任务 ``exec()`` 执行期才装配，配置期读不到 JavaExec 属性，因此
+    这里不做 loom 式 classpath dump；注入点选在 ``taskGraph.whenReady``，此时任务已注册。
+    """
+    ICDEV_HOME.mkdir(parents=True, exist_ok=True)
+    script = ICDEV_HOME / "forge-launch.init.gradle"
+
+    if world:
+        world_lit = _groovy_literal(world)
+        qp_line = f"def qp = ['--quickPlaySingleplayer', {world_lit}]"
+        inject_line = f'println "icdev-forge: 已注入 quickPlay 世界 {world_lit}"'
+    else:
+        qp_line = "def qp = []"
+        inject_line = "println 'icdev-forge: 未指定世界，不注入 quickPlay'"
+
+    text = f"""\
+// icdev 临时 init script：给 FG6 的 Client 运行配置追加 quickPlay 进世界参数。
+// 由 icdev.launch 在启动 Forge 客户端时生成；保留在 ICDEV_HOME 便于排查。
+gradle.taskGraph.whenReady {{
+    def p = gradle.rootProject.findProject('{FORGE_PROJECT}')
+    if (p == null) {{
+        println 'icdev-forge: 找不到 {FORGE_PROJECT} 工程'
+        return
+    }}
+    def t = p.tasks.findByName('{FORGE_CLIENT_TASK}')
+    if (t == null) {{
+        println 'icdev-forge: 找不到任务 {FORGE_PROJECT}:{FORGE_CLIENT_TASK}'
+        return
+    }}
+    {qp_line}
+    if (!qp.isEmpty()) {{
+        // 注意：FG6 的 additionalClientArgs 走的是 JVM 参数通道，不是程序参数；
+        // quickPlay 必须进 JavaExec 的程序参数（args），否则 JVM 报 Unrecognized option。
+        t.args(qp)
+        {inject_line}
+    }}
+}}
+"""
+    script.write_text(text, encoding="utf-8", newline="\n")
+    return script
+
+
+def build_forge_client_cmd(init_script: Path) -> list[str]:
+    """``gradlew :forge:Client -I <init> --offline --no-daemon``；cwd 必须是仓库根。"""
+    return _gradle_prefix() + [
+        f"{FORGE_PROJECT}:{FORGE_CLIENT_TASK}",
+        "-I",
+        str(init_script),
+        "--offline",
+        "--no-daemon",
+        "--console=plain",
+    ]
+
+
+def record_forge_spec(cmd: list[str], world: str | None) -> None:
+    """把真实 FG6 任务命令记到独立缓存文件（证据/排查用；不作为直启 java 的参数源）。"""
+    payload = {
+        "mode": "gradle-task",
+        "project": FORGE_PROJECT,
+        "task": FORGE_CLIENT_TASK,
+        "world": world,
+        "cmd": cmd,
+        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    FORGE_SPEC_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = FORGE_SPEC_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, FORGE_SPEC_PATH)
 
 
 def spawn(cmd: list[str], cwd: Path, log_path: Path) -> subprocess.Popen:
