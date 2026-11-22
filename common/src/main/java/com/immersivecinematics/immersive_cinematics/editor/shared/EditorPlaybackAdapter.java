@@ -1,6 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.editor.shared;
 
 import com.immersivecinematics.immersive_cinematics.api.editor.EditorPlaybackControl;
+import com.immersivecinematics.immersive_cinematics.api.editor.EditorPushResult;
 import com.immersivecinematics.immersive_cinematics.camera.CameraManager;
 
 /**
@@ -16,9 +17,10 @@ import com.immersivecinematics.immersive_cinematics.camera.CameraManager;
 public final class EditorPlaybackAdapter implements EditorPlaybackControl {
 
     @Override
-    public void pushScript(String json) {
-        CameraManager.INSTANCE.pushScript(json);
+    public EditorPushResult pushScript(String json) {
+        EditorPushResult result = CameraManager.INSTANCE.pushScript(json);
         EditorRuntime.requestPreviewFrame();
+        return result;
     }
 
     @Override

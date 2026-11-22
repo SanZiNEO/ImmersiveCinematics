@@ -6,6 +6,7 @@ import com.immersivecinematics.immersive_cinematics.api.CameraState;
 import com.immersivecinematics.immersive_cinematics.api.PlaybackApi;
 import com.immersivecinematics.immersive_cinematics.api.PlaybackListener;
 import com.immersivecinematics.immersive_cinematics.api.ScriptInfo;
+import com.immersivecinematics.immersive_cinematics.api.editor.EditorPushResult;
 import com.immersivecinematics.immersive_cinematics.camera.cover.CameraCoverChain;
 import com.immersivecinematics.immersive_cinematics.camera.cover.CameraModifier;
 import com.immersivecinematics.immersive_cinematics.control.ExitReason;
@@ -178,7 +179,7 @@ public class CameraManager implements CameraApi, PlaybackApi {
     public boolean removeListener(PlaybackListener listener) { return PlaybackListeners.remove(listener); }
 
     // ========== 编辑器播放（PreviewChannel）==========
-    public void pushScript(String jsonContent) { previewChannel.pushScript(jsonContent); }
+    public EditorPushResult pushScript(String jsonContent) { return previewChannel.pushScript(jsonContent); }
     /** 编辑器定位（seek）：编辑器播放头跳到 {@code seconds} 秒并保持编辑器播放激活、暂停。 */
     public void setTime(double seconds) { previewChannel.setTime(seconds); }
     public void resume() { previewChannel.resume(); }

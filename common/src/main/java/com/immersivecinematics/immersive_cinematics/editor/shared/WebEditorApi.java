@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import com.immersivecinematics.immersive_cinematics.api.editor.EditorCommandAck;
 import com.immersivecinematics.immersive_cinematics.api.editor.EditorEndpoint;
 import com.immersivecinematics.immersive_cinematics.api.editor.EditorHostApi;
+import com.immersivecinematics.immersive_cinematics.api.editor.EditorPushResult;
 import com.immersivecinematics.immersive_cinematics.script.ScriptValidator;
 import com.immersivecinematics.immersive_cinematics.script.schema.SchemaExporter;
 import com.immersivecinematics.immersive_cinematics.trigger.network.C2SScriptSavedPacket;
@@ -92,7 +93,9 @@ public final class WebEditorApi {
         data.addProperty("version", "0.3.6");
         data.addProperty("name", "ImmersiveCinematics");
         JsonArray caps = new JsonArray();
-        for (String c : new TreeSet<>(host.capabilities())) caps.add(c);
+        TreeSet<String> available = new TreeSet<>(host.capabilities());
+        available.add("push.validate");
+        for (String c : available) caps.add(c);
         data.add("capabilities", caps);
         data.addProperty("schemaHash", host.schemaHash());
         data.addProperty("scriptRoot", ScriptFileService.scriptRootDisplay());
@@ -333,11 +336,11 @@ public final class WebEditorApi {
         }
         String json = script.getAsString();
         System.out.println("[IC-WebUI-Backend] pushScript len=" + json.length());
-        host.playback().pushScript(json);
+        EditorPushResult result = host.playback().pushScript(json);
         // 编辑即预览：不要每次编辑都跳回 0，保留当前播放头位置。
         // 首次加载/新建由前端显式发送 editor.seek(0) 完成定位。
         pushPlaybackState();
-        sendAck(endpoint, id, "pushScript", true, null);
+        sendAck(endpoint, id, "pushScript", result.ok(), result.reason(), result.issues());
     }
 
     private static void applyEnterFlightMode(EditorHostApi host, EditorEndpoint endpoint,
@@ -391,11 +394,21 @@ public final class WebEditorApi {
     }
 
     private static void sendAck(EditorEndpoint endpoint, String id, String op, boolean ok, String reason) {
+        sendAck(endpoint, id, op, ok, reason, null);
+    }
+
+    private static void sendAck(EditorEndpoint endpoint, String id, String op, boolean ok, String reason,
+                                List<String> issues) {
         EditorCommandAck ack = new EditorCommandAck(op, ok, reason);
         JsonObject data = new JsonObject();
         data.addProperty("op", ack.op());
         data.addProperty("ok", ack.ok());
         if (ack.reason() != null) data.addProperty("reason", ack.reason());
+        if (issues != null && !issues.isEmpty()) {
+            JsonArray arr = new JsonArray();
+            for (String issue : issues) arr.add(issue);
+            data.add("issues", arr);
+        }
         endpoint.sendCritical(wrap("editor.ack", data, id));
     }
 

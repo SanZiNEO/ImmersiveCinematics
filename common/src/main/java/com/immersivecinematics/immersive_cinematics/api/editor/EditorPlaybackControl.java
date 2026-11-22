@@ -9,11 +9,20 @@ package com.immersivecinematics.immersive_cinematics.api.editor;
  *
  * <p>稳定性：方法只增不删；{@link #timeSeconds()} 与 {@link #isPlaying()} 必须与最近一次
  * 成功命令后的实际状态一致，不得返回缓存的历史值。</p>
+ *
+ * <p>签名变更：{@link #pushScript(String)} 由 {@code void} 改为返回 {@link EditorPushResult}。
+ * 这是一次有意的破坏性变更——旧签名无法表达装载失败，编辑器只能永远收到成功回执；
+ * 其余方法仍保持只增不删。</p>
  */
 public interface EditorPlaybackControl {
 
-    /** 用脚本 JSON 装载编辑器播放实例（不自动开始播放）。 */
-    void pushScript(String json);
+    /**
+     * 用脚本 JSON 装载编辑器播放实例（不自动开始播放）。
+     *
+     * @return 装载结果；校验错误 / 解析异常 / 实例启动失败均返回 {@code ok == false}，
+     *         且不会替换上一次可用脚本
+     */
+    EditorPushResult pushScript(String json);
 
     /** 定位到指定秒数（秒为非负时间轴时间）；暂停状态下也应立即反映到预览帧。 */
     void seek(double seconds);

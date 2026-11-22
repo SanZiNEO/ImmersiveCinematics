@@ -1,9 +1,13 @@
 package com.immersivecinematics.immersive_cinematics.camera;
 
+import com.immersivecinematics.immersive_cinematics.api.editor.EditorPushResult;
 import com.immersivecinematics.immersive_cinematics.script.CinematicScript;
 import com.immersivecinematics.immersive_cinematics.script.ScriptParser;
+import com.immersivecinematics.immersive_cinematics.script.ScriptValidator;
 import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 import com.immersivecinematics.immersive_cinematics.util.PreviewClock;
+
+import java.util.List;
 
 /**
  * 编辑器播放通道：编辑器播放实例、脚本缓存、暂停态与直控标志。
@@ -111,30 +115,59 @@ final class PreviewChannel {
     /**
      * 编辑器推送脚本（编辑即预览）：解析并缓存，编辑器播放激活时同步到编辑器实例。
      * 编辑器实例不存在则新建；存在则增量替换数据（零重建零重启）。通道未激活时只缓存脚本。
+     *
+     * <p>校验错误 / 解析异常 / 实例启动失败时保留上一次可用脚本与播放实例，并通过返回值报告失败；
+     * 只有警告时继续装载，警告随结果回传。</p>
      */
-    void pushScript(String jsonContent) {
+    EditorPushResult pushScript(String jsonContent) {
+        List<String> issues;
         try {
-            applyPreviewScript(ScriptParser.parse(jsonContent));
+            issues = ScriptValidator.validate(jsonContent);
+        } catch (RuntimeException e) {
+            ErrorLog.logRateLimited("Editor", "preview:push-script:validate", 5000L,
+                    "编辑器脚本校验异常（json 长度=" + (jsonContent == null ? 0 : jsonContent.length())
+                            + "）：保留上一次可用脚本", e);
+            return EditorPushResult.failure(List.of(), "validate failed: " + briefMessage(e));
+        }
+        if (!ScriptValidator.errorsOf(issues).isEmpty()) {
+            return EditorPushResult.failure(issues, "validate failed");
+        }
+
+        CinematicScript script;
+        try {
+            script = ScriptParser.parse(jsonContent);
         } catch (Exception e) {
             // 编辑器边界：解析/应用失败保留上一次可用脚本，编辑器继续可用（限频留全栈供定位）
             ErrorLog.logRateLimited("Editor", "preview:push-script", 5000L,
                     "编辑器脚本应用失败（json 长度=" + (jsonContent == null ? 0 : jsonContent.length())
                             + "）：保留上一次可用脚本", e);
+            return EditorPushResult.failure(issues, "parse failed: " + briefMessage(e));
+        }
+        try {
+            return applyPreviewScript(script, issues);
+        } catch (RuntimeException e) {
+            ErrorLog.logRateLimited("Editor", "preview:push-script:apply", 5000L,
+                    "编辑器脚本装载失败（json 长度=" + (jsonContent == null ? 0 : jsonContent.length())
+                            + "）：保留上一次可用脚本", e);
+            return EditorPushResult.failure(issues, "apply failed: " + briefMessage(e));
         }
     }
 
     /** 缓存脚本并在编辑器播放激活时同步到编辑器实例（新建 / 增量替换 + 播放头对齐 + 音频态）。 */
-    private void applyPreviewScript(CinematicScript script) {
-        previewScript = script;
+    private EditorPushResult applyPreviewScript(CinematicScript script, List<String> issues) {
+        if (script == null) return EditorPushResult.failure(issues, "empty script");
         // 编辑内容照常缓存;编辑器播放已激活且已有脚本时保持激活(编辑即预览)
-        if (editorPlayback && previewScript != null) {
+        if (editorPlayback) {
             PlaybackInstance instance = previewInstance;
             if (instance == null) {
-                instance = lifecycle.startScriptInternal(previewScript, "", true);
+                instance = lifecycle.startScriptInternal(script, "", true);
+                if (instance == null) {
+                    return EditorPushResult.failure(issues, "preview instance not started");
+                }
             } else {
-                instance.replaceScript(previewScript);
+                instance.replaceScript(script);
             }
-            if (instance == null) return;
+            previewScript = script;
             disableMacroLoop(instance);
             double previewHead = previewClock.seconds();
             instance.player().alignTime(previewHead, previewHead);
@@ -145,7 +178,18 @@ final class PreviewChannel {
                 instance.player().resumeAudio();
             }
             instance.player().repositionAudio(previewHead);
+        } else {
+            previewScript = script;
         }
+        return EditorPushResult.success(issues);
+    }
+
+    /** 失败短句：单行化并截断，避免把整段堆栈塞进回执 reason。 */
+    private static String briefMessage(Throwable e) {
+        String message = e.getMessage();
+        if (message == null || message.isBlank()) return e.getClass().getSimpleName();
+        message = message.replace('\n', ' ').replace('\r', ' ').trim();
+        return message.length() <= 200 ? message : message.substring(0, 200) + "...";
     }
 
     /**
