@@ -1,6 +1,9 @@
 package com.immersivecinematics.immersive_cinematics.spi;
 
 import com.immersivecinematics.immersive_cinematics.script.Clip;
+import com.immersivecinematics.immersive_cinematics.script.object.ObjectKeyframe;
+
+import java.util.List;
 
 /**
  * 第三方轨道播放回调的帧内视图：当前片段 + 执行事实 + 按对象路径取采样值。
@@ -16,8 +19,10 @@ import com.immersivecinematics.immersive_cinematics.script.Clip;
  *   <li>{@link #owner()} = 播放实例 token（与 {@code OverlayApi} 等按实例过滤的层系统同一个 token）。</li>
  * </ul>
  *
- * <p>路径 → 槽位在<b>轨道注册期</b>编译（{@code TrackRegistry.pathSlots}），运行期只做数组下标访问，
- * 因此这里不接受动态路径集合。</p>
+ * <p>For a clip attachment, sampled paths refer to its registered object scope. {@link #clip()}
+ * returns the host clip. Absent paths with an enabled schema default return that default; an
+ * explicitly written {@code null} ({@code nullable_float}) is an authored value, so the path is
+ * reported absent and does not fall back to the schema default.</p>
  *
  * <p>本对象是帧内临时视图：只在该帧的回调调用期内有效，不得跨帧持有。</p>
  */
@@ -99,6 +104,11 @@ public interface TrackContext {
      * @return 结构值；未声明或不是 {@code struct} 时为 {@code null}
      */
     Object struct(String path);
+
+    /** Declared event keyframes for this path. Event dispatch belongs to the registering mod. */
+    default List<ObjectKeyframe> eventKeyframes(String path) {
+        return List.of();
+    }
 
     /**
      * 当前脚本 id。

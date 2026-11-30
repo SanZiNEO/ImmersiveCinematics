@@ -11,6 +11,8 @@ import com.immersivecinematics.immersive_cinematics.client.rule.ClientConditions
 import com.immersivecinematics.immersive_cinematics.math.ValueDomain;
 import com.immersivecinematics.immersive_cinematics.script.execution.ClipExitKind;
 import com.immersivecinematics.immersive_cinematics.script.identity.ClipIdentity;
+import com.immersivecinematics.immersive_cinematics.script.object.ObjectFormatException;
+import com.immersivecinematics.immersive_cinematics.script.object.ObjectParser;
 import com.immersivecinematics.immersive_cinematics.script.object.ObjectValidator;
 import com.immersivecinematics.immersive_cinematics.script.path.PathCollectionParser;
 import com.immersivecinematics.immersive_cinematics.script.rule.ClipExitPolicyParser;
@@ -20,7 +22,10 @@ import com.immersivecinematics.immersive_cinematics.script.rule.RuleDefinition;
 import com.immersivecinematics.immersive_cinematics.script.schema.MathModelRegistry;
 import com.immersivecinematics.immersive_cinematics.script.schema.PathCurveException;
 import com.immersivecinematics.immersive_cinematics.script.schema.PathCurveRegistry;
+import com.immersivecinematics.immersive_cinematics.script.schema.JudgmentRegistry;
 import com.immersivecinematics.immersive_cinematics.script.schema.TriggerSchemas;
+import com.immersivecinematics.immersive_cinematics.script.schema.SchemaRegistry;
+import com.immersivecinematics.immersive_cinematics.script.track.ClipExtensions;
 import com.immersivecinematics.immersive_cinematics.script.track.TrackRegistry;
 import com.immersivecinematics.immersive_cinematics.selector.SelectorSchema;
 import com.immersivecinematics.immersive_cinematics.spi.FieldDef;
@@ -309,13 +314,57 @@ public final class ScriptValidator {
                     } catch (Exception e) { issues.add(cp + ".duration 不是数字"); }
                 }
 
-                ObjectValidator.validate(type == null ? null : trackTypeOf(type), clip, cp, issues);
+                checkClipContent(trackTypeOf(type), clip, cp, dur, false, issues);
             }
         }
         if (handoff != null && handoffMatches != 1) {
             issues.add(ScriptParser.invalidHandoffTrack(handoff).getMessage());
         }
         return issues;
+    }
+
+    private static void checkClipContent(TrackTypeId track, JsonObject clip, String path, float duration,
+                                         boolean standalone, List<String> issues) {
+        // 这里只判断是否出现了附件键（哪怕 extensions:{}）：出现即沿用附件路径做宿主 / clip 级校验；
+        // 空 objects 本身是否可接受由 checkStandaloneObjects 的严格口径单独判定。
+        boolean declared = ClipExtensions.isDeclared(clip);
+        boolean registeredTrack = track != null && !TrackRegistry.isBuiltin(track);
+        if (standalone && !declared && !registeredTrack) return;
+        if (track != null) {
+            try {
+                ClipExtensions.parse(clip, path, track, duration, standalone);
+            } catch (ObjectFormatException e) {
+                issues.add(e.getMessage());
+            }
+        }
+        JsonObject host = ClipExtensions.hostFields(clip, standalone);
+        boolean omitHostObjects = hasSelectedClipType(clip) && hostObjectsEmpty(host);
+        if (registeredTrack) {
+            if (!omitHostObjects) {
+                try {
+                    ClipExtensions.validateValues(SchemaRegistry.getObjects(track),
+                            ObjectParser.parse(host, path, track), path + ".objects");
+                } catch (ObjectFormatException e) {
+                    issues.add(e.getMessage());
+                }
+            }
+            // 宿主对象语义已由上面的严格读取覆盖；这里只保留 clip 级键 / 循环字段诊断。
+            ObjectValidator.validate(null, host, path, issues);
+        } else {
+            ObjectValidator.validate(omitHostObjects ? null : track, host, path, issues);
+        }
+    }
+    /** {@code objects} 是否为空对象（命名片段类型 / 扩展可完全替代宿主对象）。 */
+    private static boolean hostObjectsEmpty(JsonObject host) {
+        JsonElement objects = host.get("objects");
+        return objects != null && objects.isJsonObject() && objects.getAsJsonObject().size() == 0;
+    }
+
+    /** 片段是否选择了命名片段类型（{@code clip_type} 为非空字符串）。 */
+    private static boolean hasSelectedClipType(JsonObject clip) {
+        JsonElement clipType = clip.get("clip_type");
+        return clipType != null && clipType.isJsonPrimitive() && clipType.getAsJsonPrimitive().isString()
+                && !clipType.getAsString().isBlank();
     }
 
     // ======================================================================
@@ -327,8 +376,8 @@ public final class ScriptValidator {
      * <ul>
      *   <li>{@code id} 格式（{@link ClipIdentity#PATTERN}）；</li>
      *   <li>脚本内唯一性——内联片段与独立片段共用同一命名空间，重复时指出两处路径；</li>
-     *   <li>独立片段结构：{@code track} 必填合法、{@code duration} 必填非 0、{@code objects} 必填非空、
-     *       禁止 {@code start_time}（没有默认放置）。</li>
+     *   <li>独立片段结构：{@code track} 必填合法、{@code duration} 必填非 0、{@code objects} 必填
+     *       （无 {@code clip_type} / 非空 {@code extensions} 时非空）、禁止 {@code start_time}（没有默认放置）。</li>
      * </ul>
      *
      * <p>缺 {@code id} 不报错：未被任何宿主引用的片段可以匿名。「被引用却无 id」属于引用检查，
@@ -383,6 +432,12 @@ public final class ScriptValidator {
             checkStandaloneTrack(clip, cp, issues);
             checkStandaloneDuration(clip, cp, issues);
             checkStandaloneObjects(clip, cp, issues);
+            JsonElement track = clip.get("track");
+            if (isString(track)) {
+                JsonElement duration = clip.get("duration");
+                checkClipContent(trackTypeOf(track.getAsString()), clip, cp,
+                        isNumber(duration) ? duration.getAsFloat() : 0f, true, issues);
+            }
         }
     }
 
@@ -494,7 +549,7 @@ public final class ScriptValidator {
         }
     }
 
-    /** 独立片段 {@code objects}：必填、对象、非空（独立片段必须是新格式）。 */
+    /** 独立片段 {@code objects}：必填、对象；选择片段类型或给出非空 extensions 时允许空对象（缺省由附件 schema 决定）。 */
     private static void checkStandaloneObjects(JsonObject clip, String cp, List<String> issues) {
         if (!clip.has("objects")) {
             issues.add(cp + ".objects 缺失（独立片段必须是新格式：objects 对象）");
@@ -503,8 +558,9 @@ public final class ScriptValidator {
         JsonElement objects = clip.get("objects");
         if (!objects.isJsonObject()) {
             issues.add(cp + ".objects 需要对象（独立片段必须是新格式）");
-        } else if (objects.getAsJsonObject().size() == 0) {
-            issues.add(cp + ".objects 为空（独立片段必须是新格式：至少一个采样属性）");
+        } else if (objects.getAsJsonObject().size() == 0 && !ScriptParser.declaresAttachmentContent(clip)) {
+            issues.add(cp + ".objects 为空（独立片段必须是新格式：至少一个采样属性，"
+                    + "或声明 clip_type / 非空 extensions）");
         }
     }
 
@@ -620,8 +676,13 @@ public final class ScriptValidator {
 
         // ===== 条件树 + 动作（需要两套引用 id 集全部就绪）=====
         for (int i = 0; i < pendingConditions.size(); i++) {
-            checkRuleConditionV2(pendingConditions.get(i), pendingConditionPaths.get(i) + ".condition",
-                    issues, bindingIds, clipIds);
+            String conditionPath = pendingConditionPaths.get(i) + ".condition";
+            try {
+                JudgmentRegistry.validateRule(pendingConditions.get(i), conditionPath);
+            } catch (ObjectFormatException e) {
+                issues.add(e.getMessage());
+            }
+            checkRuleConditionV2(pendingConditions.get(i), conditionPath, issues, bindingIds, clipIds);
         }
         for (int i = 0; i < pendingActions.size(); i++) {
             checkActionArray(pendingActions.get(i), pendingActionPaths.get(i), true, issues, clipIds);
@@ -1304,7 +1365,7 @@ public final class ScriptValidator {
         JsonElement type = condition.get("type");
         if (type == null || !isString(type)) {
             issues.add(cp + ".type 缺失或不是字符串（判定源类型；可用: "
-                    + String.join(" / ", ClientConditions.V1_TYPES) + " / all_of / any / "
+                    + String.join(" / ", ClientConditions.V1_TYPES) + " / all_of / any / judgment / "
                     + String.join(" / ", ClientConditions.FACT_TYPES) + "）");
             return;
         }
@@ -1326,6 +1387,10 @@ public final class ScriptValidator {
                                                 List<String> issues, FactRefs facts) {
         if ("all_of".equals(type) || "any".equals(type)) {
             checkRuleCombination0(c, cp, type, depth, issues, facts);
+            return;
+        }
+        if (JudgmentRegistry.TYPE.equals(type)) {
+            // 判定叶子：id / 参数由 JudgmentRegistry.validateRule 在规则条件根统一校验。
             return;
         }
         if (facts != null && ClientConditions.FACT_TYPES.contains(type)) {
@@ -1439,6 +1504,10 @@ public final class ScriptValidator {
                     continue;
                 }
                 checkRuleFactNode(data, sp + ".conditions", subType, issues, facts);
+                continue;
+            }
+            if (JudgmentRegistry.TYPE.equals(subType)) {
+                // 判定叶子：由 JudgmentRegistry.validateRule 在规则条件根校验。
                 continue;
             }
             if (!ClientConditions.V1_TYPES.contains(subType)) {
@@ -2120,12 +2189,25 @@ public final class ScriptValidator {
                 }
             }
             if (type.isEmpty()) continue;
+            try {
+                JudgmentRegistry.validateTrigger(type, conditions != null ? conditions : t.get("conditions"),
+                        tp + ".conditions");
+            } catch (ObjectFormatException e) {
+                issues.add(e.getMessage());
+            }
             TriggerType tt = TriggerRegistry.get(type);
             if (tt == null) {
-                issues.add(tp + ".type 未知触发器类型: " + type);
+                if (!JudgmentRegistry.TYPE.equals(type)) {
+                    issues.add(tp + ".type 未知触发器类型: " + type);
+                }
+                // judgment 的语义由 JudgmentRegistry 校验；触发类型由注册方在 TriggerRegistry 提供。
                 continue;
             }
             if (conditions != null) {
+                if (conditions.has(ScriptParser.JUDGMENT_CONDITIONS_KEY)) {
+                    issues.add(tp + ".conditions." + ScriptParser.JUDGMENT_CONDITIONS_KEY
+                            + " 保留内部键，脚本条件不得使用");
+                }
                 if ("facing".equals(type)) {
                     // schema 表达不了：四个角度字段是两对端点，pitch 端点还要按原版 -90~90 钳制
                     validateFacingConditions(conditions, tp + ".conditions", issues);
@@ -2133,6 +2215,8 @@ public final class ScriptValidator {
                     // schema 表达不了：list 元素是 { type, conditions } 结构，子项可嵌套或引用前置条件
                     validateCombinationConditions(conditions, tp + ".conditions", type, 1,
                             selfId, knownScriptIds, continuityWindow(t), issues);
+                } else if (JudgmentRegistry.TYPE.equals(type)) {
+                    // 判定引用节点：id / args 由上方 JudgmentRegistry.validateTrigger 统一校验。
                 } else if ("death".equals(type)) {
                     // schema 表达不了：场景组字段互相配合（position+radius / corner1+corner2），文案带场景语义
                     validateDeathConditions(conditions, tp + ".conditions", issues);
@@ -2473,6 +2557,10 @@ public final class ScriptValidator {
                 JsonObject nested = sub.has("conditions") ? sub.getAsJsonObject("conditions") : new JsonObject();
                 validateCombinationConditions(nested, sp + ".conditions", subType, depth + 1,
                         selfId, knownScriptIds, windowTicks, issues);
+                continue;
+            }
+            if (JudgmentRegistry.TYPE.equals(subType)) {
+                // 判定叶子：id / 参数由 JudgmentRegistry.validateTrigger 在触发器根条件处统一校验。
                 continue;
             }
             if (PrerequisiteRegistry.has(subType)) {

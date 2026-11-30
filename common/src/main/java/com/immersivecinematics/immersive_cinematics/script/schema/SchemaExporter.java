@@ -39,7 +39,15 @@ public final class SchemaExporter {
 
     private SchemaExporter() {}
 
-    /** 导出完整 schema（meta / tracks / triggers / models / curveTypes / script_structure 六段）；只转发各注册表，不自行补字段。 */
+    /**
+     * 导出完整 schema（meta / tracks / triggers / models / curveTypes / script_structure 六段）；
+     * 只转发各注册表，不自行补字段。
+     *
+     * <p>扩展点（additive，不改变既有键）：{@code tracks.<id>.clipTypes / extensions}（片段类型与
+     * 对象扩展的完整 {@link ObjectDef} 表）、{@code triggers.judgments}（判定 id → 参数 ObjectDef 表）、
+     * {@code triggers.conditions.judgment}（判定节点字段）、{@code script_structure.clip_extensions /
+     * judgment}（脚本语法说明）。没有注册项时扩展键省略或为空表。</p>
+     */
     public static JsonObject exportAll() {
         JsonObject root = new JsonObject();
         root.add("meta", exportFields(SchemaRegistry.getMetaFields()));
@@ -50,6 +58,7 @@ public final class SchemaExporter {
             JsonObject track = new JsonObject();
             track.add("playControl", exportFields(schema.playControl()));
             track.add("objects", exportObjects(schema.objects()));
+            exportClipRegistrations(type, track);
             tracks.add(type.id(), track);
         }
         root.add("tracks", tracks);
@@ -64,6 +73,12 @@ public final class SchemaExporter {
             conditions.add(e.getKey(), exportFields(e.getValue()));
         }
         triggers.add("conditions", conditions);
+        // 判定定义（additive）：id → 参数 ObjectDef 表（键 = 参数路径；顺序 = 注册顺序）
+        JsonObject judgments = new JsonObject();
+        for (Map.Entry<String, Map<String, ObjectDef>> e : JudgmentRegistry.schemas().entrySet()) {
+            judgments.add(e.getKey(), exportObjects(e.getValue()));
+        }
+        triggers.add("judgments", judgments);
         // 触发器级字段（additive）：id = 脚本内唯一身份；缺省 = type#声明下标
         JsonObject triggerFields = new JsonObject();
         JsonObject triggerId = field("string", false, null,
@@ -157,18 +172,32 @@ public final class SchemaExporter {
                 "片段 id（" + ClipIdentity.PATTERN + "；被规则 / 路径 / 分支 / 出口引用时必填）"));
         put(clips, "track", field("string", true, null,
                 "轨道类型（独立片段必填，决定 objects schema）", trackTypeNames()));
+        put(clips, "clip_type", field("string", false, null,
+                "已注册片段类型 id（可选；选择后 extensions 里同名键是该类型自己的对象载荷）", clipTypeNames()));
         put(clips, "duration", field("number", true, null,
                 "片段时长（秒；正数=有限，负数=无限单次）"));
-        put(clips, "objects", field("object", true, null, "采样属性对象（新格式内容）"));
+        put(clips, "objects", field("object", true, null,
+                "采样属性对象（新格式内容；选择 clip_type 或给出非空 extensions 时允许 {} = 不追加宿主对象；"
+                        + "独立片段两者皆无时必须非空）"));
+        put(clips, "extensions", field("object", false, null,
+                "扩展载荷（键 = 已注册片段类型 / 对象扩展 id，值 = 对象表：路径 → {value? / keyframes?}）"));
         put(clips, "exit", exitField(false));
         root.add("clips", clips);
+
+        // ===== 片段扩展语法（additive）：内联片段与独立片段共用 =====
+        JsonObject clipExtensions = new JsonObject();
+        put(clipExtensions, "clip_type", field("string", false, null,
+                "已注册片段类型 id（可选；选择后 extensions 里同名键是该类型自己的对象载荷）", clipTypeNames()));
+        put(clipExtensions, "extensions", field("object", false, null,
+                "扩展载荷（键 = 已注册片段类型 / 对象扩展 id，值 = 对象表：路径 → {value? / keyframes?}）"));
+        root.add("clip_extensions", clipExtensions);
 
         // ===== rules[]：规则定义 =====
         JsonObject rules = new JsonObject();
         put(rules, "id", field("string", true, null,
                 "规则 id（" + RuleCollectionParser.ID_PATTERN + "；脚本内唯一）"));
         put(rules, "condition", field("object", true, null,
-                "条件树（v1 状态谓词 + all_of/any + clip_fact/rule_fact，见 condition_fact_types）"));
+                "条件树（v1 状态谓词 + all_of/any + judgment + clip_fact/rule_fact，见 condition_fact_types）"));
         put(rules, "actions", field("array", true, null, "动作数组（至少一个；类型见 action_types）"));
         JsonObject policy = new JsonObject();
         put(policy, "once", field("boolean", false, RuleDefinition.DEFAULT_ONCE, "只触发一次（缺省 true）"));
@@ -242,6 +271,19 @@ public final class SchemaExporter {
         factTypes.add("rule_fact", ruleFact);
         root.add("condition_fact_types", factTypes);
 
+        // ===== 判定节点（additive）：触发器条件 / 规则条件树共用 =====
+        JsonObject judgment = new JsonObject();
+        put(judgment, "type", field("string", true, null,
+                "判定叶子节点类型；可位于触发器条件顶层 / all_of / any 子项，或规则条件树任意组合器层",
+                JudgmentRegistry.TYPE));
+        JsonObject judgmentConditions = new JsonObject();
+        put(judgmentConditions, "id", field("string", true, null,
+                "已注册判定 id（modid:name；参数声明见 triggers.judgments）", judgmentNames()));
+        put(judgmentConditions, "args", field("object", false, null,
+                "静态参数（键 = 注册参数路径；缺省取声明默认值 / 省略非必填参数；不接受关键帧）"));
+        put(judgment, "conditions", objectField(true, judgmentConditions, "判定引用与参数"));
+        root.add("judgment", judgment);
+
         return root;
     }
 
@@ -310,6 +352,24 @@ public final class SchemaExporter {
         return names;
     }
 
+    /** 全部已登记片段类型 id（跨轨道去重，注册顺序）；不含对象扩展。 */
+    private static String[] clipTypeNames() {
+        List<String> names = new ArrayList<>();
+        for (TrackTypeId type : TrackRegistry.registered()) {
+            for (TrackRegistry.ClipRegistration registration : TrackRegistry.clipRegistrations(type)) {
+                if (registration.declaresClipType() && !names.contains(registration.id())) {
+                    names.add(registration.id());
+                }
+            }
+        }
+        return names.toArray(new String[0]);
+    }
+
+    /** 全部已登记判定 id（注册顺序）。 */
+    private static String[] judgmentNames() {
+        return JudgmentRegistry.schemas().keySet().toArray(new String[0]);
+    }
+
     /** 路径 geometry 的 type 枚举：{@code line}（别名）在前，其后为注册表类型（去重）。 */
     private static String[] geometryTypeNames() {
         List<String> names = new ArrayList<>();
@@ -351,6 +411,42 @@ public final class SchemaExporter {
 
         o.addProperty("section", def.section());
         return o;
+    }
+
+    /**
+     * 轨道的片段扩展（additive）：
+     * <ul>
+     *   <li>{@code clipTypes}：片段类型 id → {@code {id, kind:"clip_type", scope:"clip_type", clipType, objects}}；</li>
+     *   <li>{@code extensions}：对象扩展 id → {@code {id, kind:"extension", scope, clipType, objects}}，
+     *       {@code scope="ordinary_clip"}（{@code clipType=null}）= 挂到该轨道的普通片段，
+     *       {@code scope="clip_type"} = 只能用于 {@code clipType} 指定的片段类型。</li>
+     * </ul>
+     * {@code objects} 与内置轨道同构（完整 {@link ObjectDef} 约束），键顺序 = 注册声明顺序。
+     * 没有注册项时省略对应键，既有导出结构保持不变。
+     */
+    private static void exportClipRegistrations(TrackTypeId type, JsonObject track) {
+        JsonObject clipTypes = new JsonObject();
+        JsonObject extensions = new JsonObject();
+        for (TrackRegistry.ClipRegistration registration : TrackRegistry.clipRegistrations(type)) {
+            JsonObject entry = new JsonObject();
+            entry.addProperty("id", registration.id());
+            entry.addProperty("kind", registration.declaresClipType() ? "clip_type" : "extension");
+            entry.addProperty("scope", registration.declaresClipType() || registration.clipType() != null
+                    ? "clip_type" : "ordinary_clip");
+            entry.addProperty("clipType", registration.clipType());
+            entry.add("objects", exportObjects(registration.schema().objects()));
+            if (registration.declaresClipType()) {
+                clipTypes.add(registration.id(), entry);
+            } else {
+                extensions.add(registration.id(), entry);
+            }
+        }
+        if (clipTypes.size() > 0) {
+            track.add("clipTypes", clipTypes);
+        }
+        if (extensions.size() > 0) {
+            track.add("extensions", extensions);
+        }
     }
 
     private static JsonObject exportObjects(Map<String, ObjectDef> objects) {
@@ -398,33 +494,8 @@ public final class SchemaExporter {
         return value == null ? null : value.name().toLowerCase(Locale.ROOT);
     }
 
+    /** 值模型编码转发：schema 导出与缺省值自检共用 {@link ObjectSchemaValidator#encodeValue(Object)}。 */
     private static JsonElement toJson(Object value) {
-        if (value == null) {
-            return JsonNull.INSTANCE;
-        }
-        if (value instanceof Boolean b) {
-            return new JsonPrimitive(b);
-        }
-        if (value instanceof Number n) {
-            return new JsonPrimitive(n);
-        }
-        if (value instanceof String s) {
-            return new JsonPrimitive(s);
-        }
-        if (value instanceof Map<?, ?> map) {
-            JsonObject object = new JsonObject();
-            for (Map.Entry<?, ?> entry : map.entrySet()) {
-                object.add(String.valueOf(entry.getKey()), toJson(entry.getValue()));
-            }
-            return object;
-        }
-        if (value instanceof Collection<?> collection) {
-            JsonArray array = new JsonArray();
-            for (Object element : collection) {
-                array.add(toJson(element));
-            }
-            return array;
-        }
-        return new JsonPrimitive(String.valueOf(value));
+        return ObjectSchemaValidator.encodeValue(value);
     }
 }

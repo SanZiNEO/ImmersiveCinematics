@@ -1,6 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.script.rule;
 
 import com.google.gson.JsonObject;
+import com.immersivecinematics.immersive_cinematics.script.schema.JudgmentRegistry;
 
 import java.util.List;
 
@@ -50,6 +51,8 @@ public final class RuleDefinition {
     private final double dwell;
     private final double timeout;
     private final List<JsonObject> onTimeout;
+    /** 条件树是否含 {@code type=judgment} 叶子（复合 / 解析期算一次，帧内用来选择求值路径）。 */
+    private final boolean judgmentConditions;
 
     /**
      * @param id        规则 id（脚本内唯一）
@@ -95,6 +98,7 @@ public final class RuleDefinition {
         this.dwell = dwell;
         this.timeout = timeout;
         this.onTimeout = onTimeout == null ? List.of() : List.copyOf(onTimeout);
+        this.judgmentConditions = JudgmentRegistry.containsRuleJudgment(condition);
     }
 
     /** 规则 id（脚本内唯一）。 */
@@ -140,6 +144,14 @@ public final class RuleDefinition {
     /** 超时动作原文（可为空表）。 */
     public List<JsonObject> onTimeout() {
         return onTimeout;
+    }
+
+    /**
+     * 条件树是否含第三方判定叶子。含判定时运行态走判定感知求值（判定 + 其余内置叶子）；
+     * 不含时仍走原 {@code ClientConditions} 快速路径（行为与性能不变）。
+     */
+    public boolean hasJudgmentConditions() {
+        return judgmentConditions;
     }
 
     @Override

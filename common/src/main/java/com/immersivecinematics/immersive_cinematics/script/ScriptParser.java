@@ -21,6 +21,9 @@ import com.immersivecinematics.immersive_cinematics.script.rule.ClipExitPolicyPa
 import com.immersivecinematics.immersive_cinematics.script.rule.RuleCollectionParser;
 import com.immersivecinematics.immersive_cinematics.script.schema.MathModelRegistry;
 import com.immersivecinematics.immersive_cinematics.script.schema.SchemaRegistry;
+import com.immersivecinematics.immersive_cinematics.script.schema.JudgmentRegistry;
+import com.immersivecinematics.immersive_cinematics.script.track.ClipExtensions;
+import com.immersivecinematics.immersive_cinematics.script.track.ExtendedClip;
 import com.immersivecinematics.immersive_cinematics.script.track.TrackRegistry;
 import com.immersivecinematics.immersive_cinematics.spi.FieldDef;
 import com.immersivecinematics.immersive_cinematics.spi.Interp;
@@ -72,6 +75,16 @@ public class ScriptParser {
 
     /** timeline 允许的键（{@link TreeSet} 保证报错文案顺序稳定）。 */
     static final Set<String> TIMELINE_KEYS = timelineKeys();
+
+    /**
+     * 内部传输键：当触发器的条件树含判定叶子（{@code type:"judgment"}，顶层或 {@code all_of}/{@code any}
+     * 子项）时，{@code TriggerDefinition.conditions} 额外携带一份完整原始条件树的 JSON 字符串。
+     *
+     * <p>原因：{@code ScriptManager.convertToJson} 会把条件 Map 重新转成 JSON，这一过程会丢失 JSON null、
+     * 数组里的数组等判定参数形态。{@code TriggerRegistration} 在绑定时一次性取回该字符串并解析为原始
+     * JsonObject（随后丢弃本键），这样判定参数按作者原文求值；不含判定的触发器完全走旧路径。</p>
+     */
+    public static final String JUDGMENT_CONDITIONS_KEY = "__ic_judgment_conditions";
 
     private static final String CAMERA_HANDOFF_PATH = "meta.camera_handoff";
     private static final Set<String> HANDOFF_KEYS = Set.of("track", "enter", "exit");
@@ -406,7 +419,7 @@ public class ScriptParser {
      * <p>未知键在 {@link ObjectParser} 的片段级白名单处被拒绝。</p>
      */
     private static Clip parseObjectClip(JsonObject obj, String p, TrackTypeId type) throws ScriptParseException {
-        return parseObjectClip(obj, p, type, requireFloat(obj, p, "start_time"));
+        return parseObjectClip(obj, p, type, requireFloat(obj, p, "start_time"), false);
     }
 
     /**
@@ -415,8 +428,8 @@ public class ScriptParser {
      *
      * @param startTime 片段起始秒（不再从 {@code obj} 读取）
      */
-    private static Clip parseObjectClip(JsonObject obj, String p, TrackTypeId type, float startTime)
-            throws ScriptParseException {
+    private static Clip parseObjectClip(JsonObject obj, String p, TrackTypeId type, float startTime,
+                                        boolean standalone) throws ScriptParseException {
         float duration = requireFloat(obj, p, "duration");
         String clipId = parseClipId(obj, p);
         // 与旧口径一致：0 非法；负数 = 无限时长
@@ -425,8 +438,15 @@ public class ScriptParser {
         }
 
         ClipObjects objects;
+        ClipExtensions extensions;
         try {
-            objects = ObjectParser.parse(obj, p, type);
+            extensions = ClipExtensions.parse(obj, p, type, duration, standalone);
+            JsonObject host = ClipExtensions.hostFields(obj, false);
+            boolean omitHostObjects = hasSelectedClipType(obj) && hostObjectsEmpty(host);
+            objects = omitHostObjects ? ClipObjects.EMPTY : ObjectParser.parse(host, p, type);
+            if (!omitHostObjects && !TrackRegistry.isBuiltin(type)) {
+                ClipExtensions.validateValues(SchemaRegistry.getObjects(type), objects, p + ".objects");
+            }
         } catch (ObjectFormatException e) {
             throw new ScriptParseException(e.fieldPath(), detailOf(e));
         }
@@ -462,7 +482,9 @@ public class ScriptParser {
             loopCount = 1;
         }
 
-        Clip clip = new Clip(startTime, duration, type, loop, loopCount, loopMode, objects, clipId, null);
+        Clip clip = extensions.isEmpty()
+                ? new Clip(startTime, duration, type, loop, loopCount, loopMode, objects, clipId, null)
+                : new ExtendedClip(startTime, duration, type, loop, loopCount, loopMode, objects, clipId, extensions);
         // 出口声明延后解析：此刻脚本对象不存在，goto 目标无法解析。这里只做结构形态检查并暂存原文，
         // 由 parseInternal 在脚本装配完成后统一解析（内联 / 独立片段同一口径）。
         if (obj.has("exit")) {
@@ -539,14 +561,15 @@ public class ScriptParser {
                         "缺少必填字段（独立片段必须是新格式：objects 对象）");
             }
             JsonElement objects = obj.get("objects");
-            if (!objects.isJsonObject() || objects.getAsJsonObject().size() == 0) {
+            if (!objects.isJsonObject()
+                    || (objects.getAsJsonObject().size() == 0 && !declaresAttachmentContent(obj))) {
                 throw new ScriptParseException(cp + ".objects",
-                        "需要非空对象（独立片段必须是新格式：objects 对象）");
+                        "需要非空对象（或声明 clip_type / 非空 extensions）");
             }
             // track 只属于独立片段表；摘掉后再走内联片段同一条新格式解析路径（startTime=0，不写回 JSON）
             JsonObject clipObj = obj.deepCopy();
             clipObj.remove("track");
-            clips.add(parseObjectClip(clipObj, cp, type, 0f));
+            clips.add(parseObjectClip(clipObj, cp, type, 0f, true));
         }
         return clips;
     }
@@ -589,7 +612,7 @@ public class ScriptParser {
             case "lv_s_curve":
             case "sv_s_curve":
             case "sv_l_curve":
-                return StructKind.COLOR_CURVE;
+                return TrackTypeId.CAMERA.equals(type) || TrackTypeId.ADJUST.equals(type) ? StructKind.COLOR_CURVE : null;
             default:
                 return null;
         }
@@ -983,9 +1006,24 @@ public class ScriptParser {
         String type = requireString(obj, p, "type");
         // 声明身份：显式 id 优先（缺省 / null = 由 type#声明下标 合成）。格式与重复归校验器，解析只判类型。
         String id = optTriggerId(obj, p);
-        Map<String, Object> conditions = obj.has("conditions")
+        JsonElement rawConditions = obj.get("conditions");
+        boolean hasJudgment;
+        try {
+            hasJudgment = JudgmentRegistry.validateTrigger(type, rawConditions, p + ".conditions");
+        } catch (ObjectFormatException e) {
+            throw new ScriptParseException(e.fieldPath(), detailOf(e));
+        }
+        Map<String, Object> conditions = rawConditions != null
                 ? parseDataMap(obj.getAsJsonObject("conditions"), p + ".conditions")
                 : new HashMap<>();
+        if (conditions.containsKey(JUDGMENT_CONDITIONS_KEY)) {
+            throw new ScriptParseException(p + ".conditions." + JUDGMENT_CONDITIONS_KEY,
+                    "保留内部键，脚本条件不得使用");
+        }
+        if (hasJudgment && rawConditions != null && rawConditions.isJsonObject()) {
+            // 原始树一次性携带给 TriggerRegistration；不含判定的触发器不加键、行为不变。
+            conditions.put(JUDGMENT_CONDITIONS_KEY, rawConditions.toString());
+        }
         boolean repeatable = optBool(obj, "repeatable", false);
         float delay = optFloat(obj, "delay", 0f);
         boolean onEnter = optBool(obj, "on_enter", false);
@@ -1159,6 +1197,36 @@ public class ScriptParser {
     }
 
     // ========== JSON 辅助方法 ==========
+
+    /** 新格式片段的 {@code objects} 是否为空对象（此形态可被命名片段类型 / 扩展完全替代宿主对象）。 */
+    private static boolean hostObjectsEmpty(JsonObject host) {
+        JsonElement objects = host.get("objects");
+        return objects != null && objects.isJsonObject() && objects.getAsJsonObject().size() == 0;
+    }
+
+    /**
+     * 片段是否真的声明了附件内容（决定独立片段的空 {@code objects} 是否可接受）。
+     *
+     * <p>{@code clip_type} 键存在即算——取值 / 登记合法性交给 {@link ClipExtensions#parse} 报
+     * {@code clip_type} 路径错误；{@code extensions} 只有<b>非空对象</b>（或非法形态，同样交给 parse
+     * 报 {@code extensions} 路径错误）才算。空 {@code extensions:{}} 不产生附件内容，独立片段仍需
+     * 至少一个采样属性。</p>
+     *
+     * <p>与 {@link ClipExtensions#parse} 的分工：本方法只决定空 {@code objects} 是否可由附件替代；
+     * 选择器本身是否已登记 / 合法仍由 parse 按 {@code clip_type} / {@code extensions} 路径报错。</p>
+     */
+    static boolean declaresAttachmentContent(JsonObject clip) {
+        if (clip.has("clip_type")) return true;
+        JsonElement extensions = clip.get("extensions");
+        return extensions != null && (!extensions.isJsonObject() || extensions.getAsJsonObject().size() > 0);
+    }
+
+    /** 片段是否选择了命名片段类型（{@code clip_type} 为非空字符串）。 */
+    private static boolean hasSelectedClipType(JsonObject clip) {
+        JsonElement clipType = clip.get("clip_type");
+        return clipType != null && clipType.isJsonPrimitive() && clipType.getAsJsonPrimitive().isString()
+                && !clipType.getAsString().isBlank();
+    }
 
     private static Map<String, Object> parseDataMap(JsonObject obj, String p) {
         Map<String, Object> map = new HashMap<>();

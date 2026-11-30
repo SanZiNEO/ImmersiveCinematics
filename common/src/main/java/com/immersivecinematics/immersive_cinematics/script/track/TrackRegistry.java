@@ -17,17 +17,26 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
- * 轨道类型注册表：id → （schema + 驱动工厂 + 槽位布局）。
+ * 轨道类型注册表：id → （schema + 播放工厂 + 槽位布局 + 片段附件登记）。
  *
  * <p>插入顺序 = 编辑器 / 导出的轨道顺序。内置 7 轨在 {@link #ensureBuiltins()} 首次调用时按
- * {@link BuiltinTracks#ids()} 的顺序登记（schema 来自 {@code TrackSchemas}，驱动来自
- * {@link BuiltinTrackDrivers}），并立刻跑一次 {@link ObjectSchemaValidator#validateOrThrow} 做
- * 声明错误的 fail-fast（与旧 {@code SchemaRegistry} 静态块同一口径）。</p>
+ * {@link BuiltinTracks#ids()} 的顺序登记（schema 来自 {@code TrackSchemas}），并立刻跑一次
+ * {@link ObjectSchemaValidator#validateOrThrow} 做声明错误的 fail-fast（与旧 {@code SchemaRegistry}
+ * 静态块同一口径）。驱动类<b>不</b>在登记期解析：内置驱动的具体类型只在客户端
+ * {@link #createDriver} 时加载，专用服务端仅解析 / 校验脚本时不触碰客户端类。</p>
  *
- * <p>第三方注册走 {@link #register}，只允许在模组初始化期（{@link #freeze()} 之前）完成；
- * 注册时逐条做结构自检，失败立即抛异常（不把坏 schema 留到运行期）。</p>
+ * <p>第三方注册走 {@link #register}（完整轨道）与 {@link #registerClipType} /
+ * {@link #registerObject} / {@link #registerObjectGroup}（已有轨道上的片段附件），只允许在模组初始化期
+ * （{@link #freeze()} 之前）完成；注册时逐条做结构自检，失败立即抛异常（不把坏 schema 留到运行期）。</p>
+ *
+ * <p><b>片段附件是加法子类型</b>：带 {@code clip_type} / {@code extensions} 的片段仍是宿主轨道上的普通
+ * 片段，宿主驱动按原逻辑照常驱动它（显式宿主对象走原有校验；{@code objects:{}} 表示不追加宿主对象，
+ * 但宿主运行时的缺省行为仍在）。附件回调由独立的 {@link ClipExtensionDriver} 与宿主驱动并行驱动，
+ * 共享同一播放头与执行事实。要在没有任何宿主行为的轨道上挂纯回调，用内联 {@code EVENT} 片段
+ * （脚本级独立 {@code EVENT} 片段不建驱动，故解析期直接拒绝其附件）。</p>
  */
 public final class TrackRegistry {
 
@@ -44,11 +53,28 @@ public final class TrackRegistry {
         com.immersivecinematics.immersive_cinematics.spi.TrackPlayer create();
     }
 
-    /** 一条登记：schema + 两套工厂 + 注册期编译的路径槽位 + 是否内置。 */
-    private record Entry(TrackTypeSchema schema, TrackDriverFactory driverFactory,
-                         TrackPlayerFactory playerFactory, Map<String, Integer> pathSlots, boolean builtin) {}
+    /**
+     * 一条片段附件登记：播放工厂与其 schema 原子地挂在宿主轨道上。
+     *
+     * @param id               附件 id（{@code modid:name}；也是脚本 {@code extensions} 的键）
+     * @param clipType         目标片段类型 id；{@code null} = 普通片段（不写 {@code clip_type}）
+     * @param declaresClipType {@code true} = 本条是片段类型本身（脚本用 {@code clip_type} 选择）；
+     *                         {@code false} = 挂在普通片段或某个片段类型上的对象 / 对象组扩展
+     * @param schemaId         采样 / 解析用的私有 schema 地址（{@code 宿主id\0附件id}，不是脚本轨道 id）
+     * @param schema           该附件的对象声明表（注册时的同一批 {@link ObjectDef} 实例）
+     * @param factory          每段活跃期调用一次的播放回调工厂
+     */
+    public record ClipRegistration(String id, String clipType, boolean declaresClipType,
+                                   TrackTypeId schemaId, TrackTypeSchema schema, TrackPlayerFactory factory) {}
+
+    private record Entry(TrackTypeSchema schema, TrackPlayerFactory playerFactory,
+                         Map<String, Integer> pathSlots, boolean builtin,
+                         Map<String, ClipRegistration> clipRegistrations) {}
 
     private static final Map<TrackTypeId, Entry> ENTRIES = new LinkedHashMap<>();
+    private static final Pattern EXTENSION_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
+    // A private schema address for the existing object parser and sampler. It is never a script track id.
+    private static final char SCOPE_SEPARATOR = '\0';
 
     private static volatile boolean builtinsReady;
     private static volatile boolean frozen;
@@ -57,9 +83,7 @@ public final class TrackRegistry {
 
     /**
      * 登记内置 7 轨（幂等）。首次调用时按固定顺序登记并做一次全量 schema 自检。
-     *
-     * <p>可重入安全：内置条目先入表、{@code builtinsReady} 先置位，再做自检——自检期间若有嵌套调用
-     * （例如槽位布局初始化）直接返回，不会递归。</p>
+     * <p>Only schemas are initialized here. Driver classes are resolved on the client when playback starts.</p>
      *
      * @throws IllegalStateException 内置 schema 自检失败（声明错误在启动期暴露）
      */
@@ -72,16 +96,15 @@ public final class TrackRegistry {
                 return;
             }
             Map<TrackTypeId, TrackTypeSchema> schemas = TrackSchemas.all();
+            ObjectSchemaValidator.validateOrThrow(schemas);
             for (TrackTypeId id : BuiltinTracks.ids()) {
                 TrackTypeSchema schema = schemas.get(id);
                 if (schema == null) {
                     throw new IllegalStateException("内置轨道缺少 schema: " + id);
                 }
-                ENTRIES.put(id, new Entry(schema, BuiltinTrackDrivers.factoryFor(id), null,
-                        compileSlots(schema.objects()), true));
+                ENTRIES.put(id, new Entry(schema, null, compileSlots(schema.objects()), true, new LinkedHashMap<>()));
             }
             builtinsReady = true;
-            ObjectSchemaValidator.validateOrThrow(schemas);
         }
     }
 
@@ -95,13 +118,13 @@ public final class TrackRegistry {
      * @throws IllegalStateException    注册表已冻结（注册必须在模组初始化期完成）
      * @throws IllegalArgumentException id / schema / factory 非法、id 已登记、或 schema 自检不通过
      */
-    public static boolean register(TrackTypeId id, TrackSchema schema, TrackPlayerFactory factory) {
+    public static synchronized boolean register(TrackTypeId id, TrackSchema schema, TrackPlayerFactory factory) {
         ensureBuiltins();
         if (frozen) {
             throw new IllegalStateException("轨道注册已冻结：注册必须在模组初始化期完成（当前 id: " + id + "）");
         }
-        if (id == null) {
-            throw new IllegalArgumentException("轨道类型 id 不能为 null");
+        if (id == null || id.id().indexOf(SCOPE_SEPARATOR) >= 0) {
+            throw new IllegalArgumentException("Invalid track type id: " + id);
         }
         if (schema == null) {
             throw new IllegalArgumentException("轨道 schema 不能为 null: " + id);
@@ -115,13 +138,131 @@ public final class TrackRegistry {
                     + (existing.builtin() ? "（内置轨道 id 受保护）" : ""));
         }
         TrackTypeSchema trackTypeSchema = new TrackTypeSchema(schema.objects(), Collections.emptyMap());
-        List<String> issues = ObjectSchemaValidator.validateEntry(id, trackTypeSchema);
+        validateSchema(id, trackTypeSchema);
+        ENTRIES.put(id, new Entry(trackTypeSchema, factory, compileSlots(schema.objects()), false, new LinkedHashMap<>()));
+        return true;
+    }
+
+    /**
+     * 给已登记轨道（内置或第三方）登记一个片段类型及其专属对象声明。
+     *
+     * <p>片段类型与对象 / 对象组扩展共用同一 id 命名空间：同一条轨道上同一个 id 只能登记一次。
+     * 脚本用 {@code clip_type} 选择本类型，载荷写在 {@code extensions.<id>} 下（可省略，按声明缺省 /
+     * 必填规则校验）。本类型是宿主轨道的<b>加法子类型</b>：片段仍按宿主轨道正常播放，本回调并行驱动。</p>
+     *
+     * @param track   宿主轨道（必须已登记；内置轨道也可追加）
+     * @param id      片段类型 id（{@code modid:name} 形态）
+     * @param objects 对象声明表（可为空表；空表 = 纯计时回调）
+     * @param factory 播放回调工厂（每段活跃期调用一次）
+     * @throws IllegalArgumentException 宿主未知、id 形态非法、重复登记、schema 自检失败
+     * @throws IllegalStateException    注册表已冻结（注册必须在模组初始化期完成）
+     */
+    public static synchronized void registerClipType(TrackTypeId track, String id, List<ObjectDef> objects,
+                                                     TrackPlayerFactory factory) {
+        registerClipContent(track, id, id, true, objects, factory);
+    }
+
+    /**
+     * 给已登记轨道登记一个单对象扩展。
+     *
+     * <p>脚本在 {@code extensions.<id>} 下提供对象值；该键出现即启用扩展（{@code {}} = 全部取声明缺省）。
+     * {@code clipType == null} 表示挂在普通片段（不写 {@code clip_type}）上；非 {@code null} 时只能挂在
+     * 已登记的该片段类型上，且脚本必须先选择该 {@code clip_type}。</p>
+     *
+     * @param track    宿主轨道（内置或第三方）
+     * @param clipType 目标片段类型 id；{@code null} = 普通片段
+     * @param id       扩展 id（{@code modid:name} 形态；同轨道唯一）
+     * @param object   对象声明
+     * @param factory  播放回调工厂（每段活跃期调用一次）
+     * @throws IllegalArgumentException 宿主未知、id 形态非法、目标片段类型未知 / 非片段类型、重复登记、schema 自检失败
+     * @throws IllegalStateException    注册表已冻结（注册必须在模组初始化期完成）
+     */
+    public static synchronized void registerObject(TrackTypeId track, String clipType, String id, ObjectDef object,
+                                                   TrackPlayerFactory factory) {
+        requireRegistrationOpen();
+        if (object == null) throw new IllegalArgumentException("Object declaration cannot be null: " + id);
+        registerClipContent(track, clipType, id, false, List.of(object), factory);
+    }
+
+    /**
+     * 给已登记轨道登记一个对象组（多条声明共用同一扩展 id 与回调）。
+     *
+     * <p>脚本写法与 {@link #registerObject} 相同；组内每条声明照常做类型、缺省、范围、枚举、
+     * {@code requires} 与必填校验。声明顺序 = 采样槽位顺序。</p>
+     *
+     * @param track    宿主轨道（内置或第三方）
+     * @param clipType 目标片段类型 id；{@code null} = 普通片段
+     * @param id       扩展 id（{@code modid:name} 形态；同轨道唯一）
+     * @param objects  非空对象声明表
+     * @param factory  播放回调工厂（每段活跃期调用一次）
+     * @throws IllegalArgumentException 宿主未知、id 形态非法、目标片段类型未知 / 非片段类型、空组、重复登记、schema 自检失败
+     * @throws IllegalStateException    注册表已冻结（注册必须在模组初始化期完成）
+     */
+    public static synchronized void registerObjectGroup(TrackTypeId track, String clipType, String id,
+                                                        List<ObjectDef> objects, TrackPlayerFactory factory) {
+        requireRegistrationOpen();
+        if (objects == null || objects.isEmpty()) throw new IllegalArgumentException("Empty object group: " + id);
+        registerClipContent(track, clipType, id, false, objects, factory);
+    }
+
+    private static void registerClipContent(TrackTypeId track, String clipType, String id, boolean declaresClipType,
+                                            List<ObjectDef> objects, TrackPlayerFactory factory) {
+        ensureBuiltins();
+        requireRegistrationOpen();
+        Entry entry = ENTRIES.get(track);
+        if (entry == null) throw new IllegalArgumentException("Unknown host track: " + track);
+        if (!isExtensionId(id) || factory == null || objects == null) {
+            throw new IllegalArgumentException("Expected a namespaced id, object declarations and a factory: " + id);
+        }
+        if (entry.clipRegistrations().containsKey(id)) {
+            throw new IllegalArgumentException("Clip extension already registered on " + track + ": " + id);
+        }
+        if (!declaresClipType && clipType != null) {
+            ClipRegistration target = entry.clipRegistrations().get(clipType);
+            if (target == null || !target.declaresClipType()) {
+                throw new IllegalArgumentException("Unknown clip type on " + track + ": " + clipType);
+            }
+        }
+        TrackTypeId schemaId = TrackTypeId.of(track.id() + SCOPE_SEPARATOR + id);
+        TrackTypeSchema schema = new TrackTypeSchema(ObjectSchemaValidator.indexDeclarations(objects), Map.of());
+        validateSchema(TrackTypeId.of(track.id() + "/" + id), schema);
+        entry.clipRegistrations().put(id, new ClipRegistration(id, clipType, declaresClipType, schemaId, schema, factory));
+    }
+
+    private static void validateSchema(TrackTypeId id, TrackTypeSchema schema) {
+        List<String> issues = ObjectSchemaValidator.validateEntry(id, schema);
         if (!issues.isEmpty()) {
             throw new IllegalArgumentException("轨道 schema 自检失败: " + id + "\n" + String.join("\n", issues));
         }
-        ENTRIES.put(id, new Entry(trackTypeSchema, null, factory,
-                compileSlots(schema.objects()), false));
-        return true;
+        ObjectSchemaValidator.validateDefaults(schema.objects());
+    }
+
+    public static boolean isExtensionId(String id) {
+        return id != null && EXTENSION_ID.matcher(id).matches();
+    }
+
+    public static ClipRegistration clipRegistration(TrackTypeId track, String id) {
+        ensureBuiltins();
+        Entry entry = ENTRIES.get(track);
+        return entry == null ? null : entry.clipRegistrations().get(id);
+    }
+
+    public static List<ClipRegistration> clipRegistrations(TrackTypeId track) {
+        ensureBuiltins();
+        Entry entry = ENTRIES.get(track);
+        return entry == null ? List.of() : List.copyOf(entry.clipRegistrations().values());
+    }
+
+    public static boolean hasClipRegistrations(TrackTypeId track) {
+        ensureBuiltins();
+        Entry entry = ENTRIES.get(track);
+        return entry != null && !entry.clipRegistrations().isEmpty();
+    }
+
+    public static boolean isBuiltin(TrackTypeId track) {
+        ensureBuiltins();
+        Entry entry = ENTRIES.get(track);
+        return entry != null && entry.builtin();
     }
 
     /**
@@ -132,27 +273,50 @@ public final class TrackRegistry {
      */
     public static TrackTypeSchema schema(TrackTypeId id) {
         ensureBuiltins();
-        Entry entry = id == null ? null : ENTRIES.get(id);
+        if (id == null) return TrackTypeSchema.EMPTY;
+        String name = id.id();
+        int separator = name.indexOf(SCOPE_SEPARATOR);
+        if (separator >= 0) {
+            ClipRegistration registration = clipRegistration(TrackTypeId.of(name.substring(0, separator)),
+                    name.substring(separator + 1));
+            return registration == null ? TrackTypeSchema.EMPTY : registration.schema();
+        }
+        Entry entry = ENTRIES.get(id);
         return entry != null ? entry.schema() : TrackTypeSchema.EMPTY;
     }
 
     /**
      * 取注册期编译好的路径 → 槽位表。
      *
-     * @param id 轨道类型 id
+     * <p>接受普通轨道 id，也接受 {@link ClipRegistration#schemaId()} 这类片段附件作用域地址
+     * （与 {@link #schema(TrackTypeId)} 同一解析口径）。</p>
+     *
+     * @param id 轨道类型 id 或片段附件作用域地址
      * @return 不可变映射；未登记返回空表
      */
     public static Map<String, Integer> pathSlots(TrackTypeId id) {
         ensureBuiltins();
-        Entry entry = id == null ? null : ENTRIES.get(id);
+        if (id == null) return Map.of();
+        String name = id.id();
+        int separator = name.indexOf(SCOPE_SEPARATOR);
+        if (separator >= 0) {
+            ClipRegistration registration = clipRegistration(TrackTypeId.of(name.substring(0, separator)),
+                    name.substring(separator + 1));
+            return registration == null ? Map.of() : compileSlots(registration.schema().objects());
+        }
+        Entry entry = ENTRIES.get(id);
         return entry != null ? entry.pathSlots() : Map.of();
     }
 
     /**
      * 按轨道 id 创建驱动。
      *
-     * <p>内置轨：{@code EVENT} 没有客户端驱动，返回 {@code null}；其余返回具体实现。
-     * 第三方轨：返回包了一层 {@link ExternalTrackDriver} 的驱动。</p>
+     * <p>内置轨：{@code EVENT} 没有宿主驱动；若该轨道登记过片段附件，则返回仅驱动<b>内联</b>附件片段的
+     * {@link ClipExtensionDriver}（脚本级独立 {@code EVENT} 片段不建隐式轨道，解析期已拒绝其附件）。
+     * 其余内置轨返回原有具体驱动；有附件登记时 CAMERA / AUDIO 保留具体类型（相机交接 / 逐 lane 调色 /
+     * 音频控制依赖 {@code instanceof}），其它内置轨包一层 {@link ClipExtensionDriver}。</p>
+     *
+     * <p>第三方轨：宿主播放由 {@link ExternalTrackDriver} 驱动；有附件登记时再并行包一层附件驱动。</p>
      *
      * @param id            轨道类型 id
      * @param player        所属播放器
@@ -160,7 +324,7 @@ public final class TrackRegistry {
      * @param cameraManager 相机管理器（CAMERA 轨需要）
      * @param overlayManager 覆盖层管理器（LETTERBOX / OVERLAY 轨需要）
      * @param trackIndex    轨道索引
-     * @return 驱动；内置 {@code EVENT} 轨返回 {@code null}
+     * @return 驱动；无宿主驱动且无附件登记的 {@code EVENT} 轨返回 {@code null}
      * @throws IllegalArgumentException 未登记的 id
      */
     public static TrackDriver createDriver(TrackTypeId id, ScriptPlayer player, Vec3 originPos,
@@ -171,12 +335,20 @@ public final class TrackRegistry {
         if (entry == null) {
             throw new IllegalArgumentException("未知轨道类型: " + id);
         }
-        if (entry.builtin()) {
-            return entry.driverFactory() == null
-                    ? null
-                    : entry.driverFactory().create(player, originPos, cameraManager, overlayManager, trackIndex);
+        return ClientDrivers.create(entry, id, player, originPos, cameraManager, overlayManager, trackIndex);
+    }
+
+    private static final class ClientDrivers {
+        static TrackDriver create(Entry entry, TrackTypeId id, ScriptPlayer player, Vec3 originPos,
+                                  CameraManager cameraManager, OverlayManager overlayManager, int trackIndex) {
+            var extensions = entry.clipRegistrations().isEmpty() ? null : new ClipExtensionDriver(player, trackIndex);
+            if (entry.builtin()) {
+                return BuiltinTrackDrivers.create(id, player, originPos, cameraManager, overlayManager,
+                        trackIndex, extensions);
+            }
+            var driver = new ExternalTrackDriver(id, player, trackIndex, entry.playerFactory());
+            return extensions == null ? driver : ClipExtensionDriver.attach(driver, extensions);
         }
-        return new ExternalTrackDriver(id, player, trackIndex, entry.playerFactory().create());
     }
 
     /**
@@ -262,9 +434,13 @@ public final class TrackRegistry {
         return sb.toString();
     }
 
-    /** 冻结注册表：之后 {@link #register} 一律抛 {@link IllegalStateException}（不触发任何校验）。 */
-    public static void freeze() {
+    /** Close registration for tracks, clip extensions, and judgments. */
+    public static synchronized void freeze() {
         frozen = true;
+    }
+
+    public static void requireRegistrationOpen() {
+        if (frozen) throw new IllegalStateException("注册已冻结：注册必须在模组初始化期完成（首个脚本解析前）");
     }
 
     /** 注册表是否已冻结。 */

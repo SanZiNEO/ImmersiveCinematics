@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.immersivecinematics.immersive_cinematics.control.CompletionReason;
 import com.immersivecinematics.immersive_cinematics.script.ContinuitySpec;
 import com.immersivecinematics.immersive_cinematics.script.TriggerRequirement;
+import com.immersivecinematics.immersive_cinematics.script.schema.JudgmentRegistry;
 import com.immersivecinematics.immersive_cinematics.spi.ListenStrategy;
 import com.immersivecinematics.immersive_cinematics.spi.TriggerEvalContext;
 import com.immersivecinematics.immersive_cinematics.spi.TriggerType;
@@ -15,6 +16,7 @@ import com.immersivecinematics.immersive_cinematics.trigger.server.fact.FactLedg
 import com.immersivecinematics.immersive_cinematics.trigger.server.fact.FactQueries;
 import com.immersivecinematics.immersive_cinematics.trigger.server.fact.FactResult;
 import com.immersivecinematics.immersive_cinematics.trigger.server.fact.FactType;
+import com.immersivecinematics.immersive_cinematics.trigger.server.evaluator.Evaluators;
 import com.immersivecinematics.immersive_cinematics.trigger.server.prereq.PrerequisiteRegistry;
 import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 import com.immersivecinematics.immersive_cinematics.util.FatalErrors;
@@ -360,6 +362,7 @@ public class TriggerEngine {
 
     /**
      * 安全求值：触发器条件数据损坏/缺失时只跳过该触发器并记录错误，不拖垮服务端。
+     * 判定计划绑定失败的触发器直接返回 {@code false}（注册期已记录一次错误），永不回落到类型求值器。
      */
     private boolean evaluateSafely(TriggerRegistration reg, ServerPlayer player) {
         return evaluateSafely(reg, player, reg.getConditions(), TriggerEvalContext.disabled(0));
@@ -371,7 +374,17 @@ public class TriggerEngine {
 
     private boolean evaluateSafely(TriggerRegistration reg, ServerPlayer player, JsonObject conditions,
                                    TriggerEvalContext ctx) {
+        // 判定计划绑定失败（程序化构造的非法判定 / 非法传输键）：整个触发器永不命中。
+        // 不能回落到类型求值器——any 里健康的兄弟条件会把「永不命中」变成命中。
+        // 判断放在所有条件求值之前（含 on_enter 的退出条件），退出缓冲路径同样 fail closed。
+        if (reg.isJudgmentPlanInvalid()) {
+            return false;
+        }
         try {
+            JudgmentRegistry.Plan plan = reg.getJudgmentPlan();
+            if (plan != null && conditions == reg.getConditions()) {
+                return evaluatePlanned(reg, plan, player, ctx);
+            }
             return reg.getType().evaluate(player, conditions, ctx);
         } catch (Exception e) {
             ErrorLog.logRateLimited("Trigger", "eval:" + reg.getType().getId() + ":" + reg.getScriptId(), 5000L,
@@ -379,5 +392,25 @@ public class TriggerEngine {
                             + " script=" + reg.getScriptId() + " player=" + player.getName().getString(), e);
             return false;
         }
+    }
+
+    /**
+     * 含判定的触发器：用注册期编译的计划求值（参数已归一，运行期不再解析 JSON）。
+     * 顶层的判定 / 组合器走计划；其它类型没有计划，理论上不会到这里。
+     */
+    private boolean evaluatePlanned(TriggerRegistration reg, JudgmentRegistry.Plan plan,
+                                    ServerPlayer player, TriggerEvalContext ctx) {
+        String type = reg.getType().getId();
+        JsonObject conditions = reg.getConditions();
+        if (JudgmentRegistry.TYPE.equals(type)) {
+            return Evaluators.evaluateJudgment(player, conditions, ctx, plan);
+        }
+        if ("all_of".equals(type)) {
+            return Evaluators.evaluateAllOf(player, conditions, ctx, plan);
+        }
+        if ("any".equals(type)) {
+            return Evaluators.evaluateAny(player, conditions, ctx, plan);
+        }
+        return reg.getType().evaluate(player, conditions, ctx);
     }
 }

@@ -3,6 +3,8 @@ package com.immersivecinematics.immersive_cinematics.trigger.server.evaluator;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.immersivecinematics.immersive_cinematics.script.schema.JudgmentRegistry;
+import com.immersivecinematics.immersive_cinematics.spi.JudgmentContext;
 import com.immersivecinematics.immersive_cinematics.spi.ListenStrategy;
 import com.immersivecinematics.immersive_cinematics.spi.TriggerEvalContext;
 import com.immersivecinematics.immersive_cinematics.spi.TriggerType;
@@ -60,6 +62,29 @@ public class Evaluators {
     /** 取该玩家的事实分片：事件类条件一律读事实层，不再有进程内镜像状态。 */
     private static PlayerFacts factsOf(ServerPlayer player) {
         return FactLedger.INSTANCE.of(player.getUUID());
+    }
+
+    /**
+     * {@code judgment}：调用第三方注册的判定。参数在首次求值前已归一（注册 / 校验期），
+     * 回调异常由 {@link JudgmentRegistry#test} 隔离为“本次不满足”。
+     */
+    public static boolean evaluateJudgment(ServerPlayer player, JsonObject c) {
+        return evaluateJudgment(player, c, TriggerEvalContext.disabled(0));
+    }
+
+    /** {@code judgment} 的连续语义版本：上下文原样交给判定（本机不解释其含义）。 */
+    public static boolean evaluateJudgment(ServerPlayer player, JsonObject c, TriggerEvalContext ctx) {
+        return evaluateJudgment(player, c, ctx, null);
+    }
+
+    /** 触发器正常路径：使用注册期编译的判定计划（顶层判定），避免每次求值解析参数。 */
+    public static boolean evaluateJudgment(ServerPlayer player, JsonObject c, TriggerEvalContext ctx,
+                                           JudgmentRegistry.Plan plan) {
+        JudgmentContext.Trigger context = new JudgmentContext.Trigger(player, ctx);
+        JudgmentRegistry.Prepared prepared = plan != null ? plan.direct() : null;
+        return prepared != null
+                ? prepared.test(context)
+                : JudgmentRegistry.test(c, context, "judgment");
     }
 
     public static boolean evaluateLocation(ServerPlayer player, JsonObject c) {
@@ -549,12 +574,18 @@ public class Evaluators {
      * 子条件（无记忆、无等待、首个不满足短路）。子条件可为轮询类触发器、前置条件（锁存）或另一个组合器。
      */
     public static boolean evaluateAllOf(ServerPlayer player, JsonObject c) {
-        return evaluateCombination(player, c, true, 1, TriggerEvalContext.disabled(0));
+        return evaluateCombination(player, c, true, 1, TriggerEvalContext.disabled(0), null);
     }
 
     /** 组合器的连续语义版本：同一内核，把 {@code ctx} 透传给每个轮询子条件。 */
     public static boolean evaluateAllOf(ServerPlayer player, JsonObject c, TriggerEvalContext ctx) {
-        return evaluateCombination(player, c, true, 1, ctx);
+        return evaluateCombination(player, c, true, 1, ctx, null);
+    }
+
+    /** 触发器正常路径：使用注册期编译的判定计划（组合器内判定叶子）。 */
+    public static boolean evaluateAllOf(ServerPlayer player, JsonObject c, TriggerEvalContext ctx,
+                                        JudgmentRegistry.Plan plan) {
+        return evaluateCombination(player, c, true, 1, ctx, plan);
     }
 
     /**
@@ -563,12 +594,18 @@ public class Evaluators {
      * 前置条件是锁存语义，解锁后该子条件持续为真，因此 any 列表里含已解锁前置条件时下一轮即命中。
      */
     public static boolean evaluateAny(ServerPlayer player, JsonObject c) {
-        return evaluateCombination(player, c, false, 1, TriggerEvalContext.disabled(0));
+        return evaluateCombination(player, c, false, 1, TriggerEvalContext.disabled(0), null);
     }
 
     /** 组合器的连续语义版本：同一内核，把 {@code ctx} 透传给每个轮询子条件。 */
     public static boolean evaluateAny(ServerPlayer player, JsonObject c, TriggerEvalContext ctx) {
-        return evaluateCombination(player, c, false, 1, ctx);
+        return evaluateCombination(player, c, false, 1, ctx, null);
+    }
+
+    /** 触发器正常路径：使用注册期编译的判定计划（组合器内判定叶子）。 */
+    public static boolean evaluateAny(ServerPlayer player, JsonObject c, TriggerEvalContext ctx,
+                                      JudgmentRegistry.Plan plan) {
+        return evaluateCombination(player, c, false, 1, ctx, plan);
     }
 
     /**
@@ -580,12 +617,13 @@ public class Evaluators {
      * @param ctx   连续语义上下文，原样透传给子条件（事件类子条件按 {@code ctx.windowTicks()} 的窗口语义）
      */
     private static boolean evaluateCombination(ServerPlayer player, JsonObject c, boolean allOf, int depth,
-                                               TriggerEvalContext ctx) {
+                                               TriggerEvalContext ctx, JudgmentRegistry.Plan plan) {
         JsonArray list = combinationList(c);
         if (list == null) return false;
         for (int i = 0; i < list.size(); i++) {
             JsonElement el = list.get(i);
-            boolean hit = el.isJsonObject() && evaluateCombinationChild(player, el.getAsJsonObject(), depth, ctx);
+            boolean hit = el.isJsonObject()
+                    && evaluateCombinationChild(player, el.getAsJsonObject(), depth, ctx, plan);
             if (allOf && !hit) return false;
             if (!allOf && hit) return true;
         }
@@ -609,7 +647,7 @@ public class Evaluators {
      * @param ctx   连续语义上下文，原样透传给轮询子条件；{@code windowTicks} 给事件类子条件用
      */
     private static boolean evaluateCombinationChild(ServerPlayer player, JsonObject sub, int depth,
-                                                    TriggerEvalContext ctx) {
+                                                    TriggerEvalContext ctx, JudgmentRegistry.Plan plan) {
         if (sub == null || !sub.has("type") || !sub.get("type").isJsonPrimitive()) return false;
         String type = sub.get("type").getAsString();
         if ("all_of".equals(type) || "any".equals(type)) {
@@ -617,11 +655,18 @@ public class Evaluators {
             if (depth >= MAX_COMBINATION_DEPTH) return false;
             if (!sub.has("conditions") || !sub.get("conditions").isJsonObject()) return false;
             return evaluateCombination(player, sub.getAsJsonObject("conditions"),
-                    "all_of".equals(type), depth + 1, ctx);
+                    "all_of".equals(type), depth + 1, ctx, plan);
         }
         JsonObject subConditions = sub.has("conditions") && sub.get("conditions").isJsonObject()
                 ? sub.getAsJsonObject("conditions")
                 : new JsonObject();
+        if (JudgmentRegistry.TYPE.equals(type)) {
+            JudgmentContext.Trigger context = new JudgmentContext.Trigger(player, ctx);
+            JudgmentRegistry.Prepared prepared = plan != null ? plan.leaf(subConditions) : null;
+            return prepared != null
+                    ? prepared.test(context)
+                    : JudgmentRegistry.test(subConditions, context, "judgment");
+        }
         if (PrerequisiteRegistry.has(type)) {
             return PrerequisiteRegistry.evaluate(type, player, subConditions);
         }

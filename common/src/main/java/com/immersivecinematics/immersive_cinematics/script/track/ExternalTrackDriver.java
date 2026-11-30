@@ -2,145 +2,72 @@ package com.immersivecinematics.immersive_cinematics.script.track;
 
 import com.immersivecinematics.immersive_cinematics.script.Clip;
 import com.immersivecinematics.immersive_cinematics.script.ScriptPlayer;
-import com.immersivecinematics.immersive_cinematics.script.execution.ClipExecution;
 import com.immersivecinematics.immersive_cinematics.spi.TrackTypeId;
-import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 
 /**
- * 第三方轨驱动：把 {@code ScriptPlayer} 的调度（全局时间）翻译成片段的
- * {@link com.immersivecinematics.immersive_cinematics.spi.TrackPlayer} 生命周期回调。
+ * 完整第三方轨道的宿主驱动：把播放头翻译成片段回调生命周期。
  *
- * <p>活跃片段 = 本轨第一个 {@link ScriptPlayer#isClipActive} 为真的片段（顺序同轨道内顺序）。
- * 片段切换 / 离开活跃窗时先 {@code stop} 再清状态；seek / 循环折返 / 脚本替换按「先停、下一帧重新 start」
- * 处理。回调抛出的异常一律限频记录并吞掉——单条第三方轨不得中断其它轨道的逐帧驱动。</p>
+ * <p>活跃片段 = 本轨第一个 {@link ScriptPlayer#isClipActive} 为真的片段（与改动前同一口径；
+ * 重叠片段由先出现者占用宿主回调）。片段切换 / 离开活跃窗时先 {@code stop} 再清状态；
+ * seek / 循环折返 / 脚本替换按「先停、下一帧重新 start」处理。工厂每段活跃期调用一次
+ * （{@link TrackPlayback}），异常限频记录并吞掉。</p>
+ *
+ * <p>片段附件不经过本类：{@link ClipExtensionDriver} 独立覆盖所有重叠的附件片段。</p>
  */
 final class ExternalTrackDriver implements TrackDriver {
-
-    /** 异常限频键（按轨道 id 分桶）。 */
-    private static final long LOG_INTERVAL_MS = 5000L;
-
     private final TrackTypeId id;
     private final ScriptPlayer player;
     private final int trackIndex;
-    private final com.immersivecinematics.immersive_cinematics.spi.TrackPlayer impl;
-
+    private final TrackRegistry.TrackPlayerFactory factory;
     private Clip activeClip;
-    private TrackContextImpl ctx;
+    private TrackPlayback playback;
 
     ExternalTrackDriver(TrackTypeId id, ScriptPlayer player, int trackIndex,
-                        com.immersivecinematics.immersive_cinematics.spi.TrackPlayer impl) {
+                        TrackRegistry.TrackPlayerFactory factory) {
         this.id = id;
         this.player = player;
         this.trackIndex = trackIndex;
-        this.impl = impl;
+        this.factory = factory;
     }
 
     @Override
     public boolean isActiveAt(double globalTime) {
-        for (Clip clip : player.clipsForTrack(trackIndex)) {
-            if (player.isClipActive(clip, globalTime)) {
-                return true;
-            }
-        }
-        return false;
+        return findActiveClip(globalTime) != null;
     }
 
     @Override
     public void onRenderFrame(double globalTime) {
-        Clip active = findActiveClip(globalTime);
-        if (active == null) {
-            if (activeClip != null) {
-                stopQuietly();
-                activeClip = null;
-                ctx = null;
-            }
-            return;
+        Clip clip = findActiveClip(globalTime);
+        boolean starting = clip != activeClip;
+        if (starting) {
+            onStop();
+            activeClip = clip;
+            if (clip != null) playback = TrackPlayback.create(factory, clip, clip, player, id.id());
         }
-        if (active != activeClip) {
-            if (activeClip != null) {
-                stopQuietly();
-            }
-            activeClip = active;
-            ctx = new TrackContextImpl(id, active, player, trackIndex);
-            startQuietly();
+        if (playback != null) {
+            var execution = player.executions().executionOf(clip);
+            playback.frame(player.executionLocalTime(clip, globalTime),
+                    execution == null ? 0 : execution.executionIndex(), starting);
         }
-        double localTime = player.executionLocalTime(active, globalTime);
-        int executionIndex = executionIndex(active);
-        ctx.refresh(localTime, executionIndex);
-        tickQuietly();
-    }
-
-    @Override
-    public void onStop() {
-        stopQuietly();
-        activeClip = null;
-        ctx = null;
-    }
-
-    @Override
-    public void onSeek() {
-        onStop();
-    }
-
-    @Override
-    public void onLoopRestart() {
-        onStop();
-    }
-
-    @Override
-    public void onScriptReplaced() {
-        onStop();
     }
 
     private Clip findActiveClip(double globalTime) {
-        for (Clip clip : player.clipsForTrack(trackIndex)) {
-            if (player.isClipActive(clip, globalTime)) {
-                return clip;
-            }
+        var clips = player.clipsForTrack(trackIndex);
+        for (int i = 0; i < clips.size(); i++) {
+            Clip clip = clips.get(i);
+            if (player.isClipActive(clip, globalTime)) return clip;
         }
         return null;
     }
 
-    private int executionIndex(Clip clip) {
-        ClipExecution execution = player.executions().executionOf(clip);
-        return execution != null ? execution.executionIndex() : 0;
+    @Override
+    public void onStop() {
+        if (playback != null) playback.stop();
+        playback = null;
+        activeClip = null;
     }
 
-    private void startQuietly() {
-        if (ctx == null) {
-            return;
-        }
-        try {
-            impl.start(ctx);
-        } catch (Exception e) {
-            log("start failed", e);
-        }
-    }
-
-    private void tickQuietly() {
-        if (ctx == null) {
-            return;
-        }
-        try {
-            impl.tick(ctx);
-        } catch (Exception e) {
-            log("tick failed", e);
-        }
-    }
-
-    private void stopQuietly() {
-        if (ctx == null) {
-            return;
-        }
-        try {
-            impl.stop(ctx);
-        } catch (Exception e) {
-            log("stop failed", e);
-        }
-    }
-
-    private void log(String what, Exception e) {
-        ErrorLog.logRateLimited("Track", "third-party-track:" + id.id(), LOG_INTERVAL_MS,
-                "third-party track " + what + ": " + id.id(), e);
-    }
+    @Override public void onSeek() { onStop(); }
+    @Override public void onLoopRestart() { onStop(); }
+    @Override public void onScriptReplaced() { onStop(); }
 }

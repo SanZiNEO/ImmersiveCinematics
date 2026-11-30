@@ -1,5 +1,12 @@
 package com.immersivecinematics.immersive_cinematics.script.schema;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import com.immersivecinematics.immersive_cinematics.script.object.ObjectCodec;
+import com.immersivecinematics.immersive_cinematics.script.object.ObjectFormatException;
 import com.immersivecinematics.immersive_cinematics.script.object.PropertyPath;
 import com.immersivecinematics.immersive_cinematics.spi.Interp;
 import com.immersivecinematics.immersive_cinematics.spi.ObjectDef;
@@ -8,12 +15,15 @@ import com.immersivecinematics.immersive_cinematics.spi.PropertyType;
 import com.immersivecinematics.immersive_cinematics.spi.TrackTypeId;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * 对象声明的静态自检：路径合法性 / 唯一性、形态与类型兼容、缺省值类型、枚举、数值区间、
@@ -68,6 +78,142 @@ public final class ObjectSchemaValidator {
         if (!issues.isEmpty()) {
             throw new IllegalStateException("对象 schema 自检失败:\n" + String.join("\n", issues));
         }
+    }
+
+    /** Index a declaration batch in author order without silently dropping duplicates. */
+    public static Map<String, ObjectDef> indexDeclarations(List<ObjectDef> declarations) {
+        if (declarations == null) {
+            throw new IllegalArgumentException("Object declarations cannot be null");
+        }
+        Map<String, ObjectDef> indexed = new LinkedHashMap<>();
+        for (ObjectDef def : declarations) {
+            if (def == null) throw new IllegalArgumentException("Object declaration cannot be null");
+            if (indexed.putIfAbsent(def.path(), def) != null) {
+                throw new IllegalArgumentException("Duplicate object path: " + def.path());
+            }
+        }
+        return Collections.unmodifiableMap(indexed);
+    }
+
+    /** Check registered defaults using the same codec and constraints as authored values. */
+    public static void validateDefaults(Map<String, ObjectDef> declarations) {
+        for (ObjectDef def : declarations.values()) {
+            if (def.requires() != null) {
+                int split = def.requires().indexOf('=');
+                if (split < 0 || def.requires().substring(split + 1).isBlank()) {
+                    throw new IllegalArgumentException("Missing literal in requires for " + def.path());
+                }
+            }
+            if (def.type() == PropertyType.ENUM && (def.enumValues().contains(null)
+                    || new HashSet<>(def.enumValues()).size() != def.enumValues().size())) {
+                throw new IllegalArgumentException("Null or duplicate enum value: " + def.path());
+            }
+            if ((def.min() != null || def.max() != null) && def.type() != PropertyType.FLOAT
+                    && def.type() != PropertyType.INT && def.type() != PropertyType.NULLABLE_FLOAT) {
+                throw new IllegalArgumentException("Range is only valid for numeric objects: " + def.path());
+            }
+            try {
+                defaultValue(def, def.path());
+            } catch (ObjectFormatException e) {
+                throw new IllegalArgumentException(e.getMessage(), e);
+            }
+        }
+    }
+
+    public static Object defaultValue(ObjectDef def, String path) {
+        return def.defaultValue() == null ? null : readValue(def, encodeValue(def.defaultValue()), path);
+    }
+
+    /**
+     * 将已声明的默认值 / 常量编码为 JSON（与脚本值同一值模型）。
+     *
+     * <p>schema 导出与缺省值自检共用本方法，避免校验器反向依赖导出器。支持 null / 布尔 / 数字 /
+     * 字符串 / Map / Collection；其它对象按字符串编码（与既有导出语义一致）。</p>
+     */
+    public static JsonElement encodeValue(Object value) {
+        if (value == null) {
+            return JsonNull.INSTANCE;
+        }
+        if (value instanceof JsonElement element) {
+            return element;
+        }
+        if (value instanceof Boolean b) {
+            return new JsonPrimitive(b);
+        }
+        if (value instanceof Number n) {
+            return new JsonPrimitive(n);
+        }
+        if (value instanceof String s) {
+            return new JsonPrimitive(s);
+        }
+        if (value instanceof Map<?, ?> map) {
+            JsonObject object = new JsonObject();
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                object.add(String.valueOf(entry.getKey()), encodeValue(entry.getValue()));
+            }
+            return object;
+        }
+        if (value instanceof Collection<?> collection) {
+            JsonArray array = new JsonArray();
+            for (Object element : collection) {
+                array.add(encodeValue(element));
+            }
+            return array;
+        }
+        return new JsonPrimitive(String.valueOf(value));
+    }
+
+    public static Object readValue(ObjectDef def, JsonElement value, String path) {
+        Object decoded = ObjectCodec.fromJson(def.type(), value, path);
+        if (def.type() == PropertyType.ENUM && !def.enumValues().contains(decoded)) {
+            throw new ObjectFormatException(path, "Expected one of: " + String.join(", ", def.enumValues()));
+        }
+        checkValueRange(def, decoded, path);
+        return decoded;
+    }
+
+    /** Evaluate a validated path=value / path!=value requirement. */
+    public static boolean requirementMet(ObjectDef def, Function<String, Object> values) {
+        if (def.requires() == null) return true;
+        String expression = def.requires();
+        int split = expression.indexOf('=');
+        if (split < 0) {
+            throw new IllegalArgumentException("Invalid requires expression: " + expression);
+        }
+        boolean negated = split > 0 && expression.charAt(split - 1) == '!';
+        String target = expression.substring(0, negated ? split - 1 : split).trim();
+        String literal = expression.substring(split + 1).trim();
+        Object actual = values.apply(target);
+        boolean equals = actual instanceof Number number
+                ? numericEquals(number, literal)
+                : actual != null && actual.toString().equals(literal);
+        return negated != equals;
+    }
+
+    private static boolean numericEquals(Number number, String literal) {
+        try {
+            return number instanceof Float ? number.floatValue() == Float.parseFloat(literal)
+                    : number.doubleValue() == Double.parseDouble(literal);
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    public static void checkValueRange(ObjectDef def, Object value, String path) {
+        if (value instanceof Number number) {
+            double n = number.doubleValue();
+            // Floats are rounded by the codec. Use bounds at the same precision as the property.
+            if ((def.min() != null && n < rangeBound(def, def.min()))
+                    || (def.max() != null && n > rangeBound(def, def.max()))) {
+                throw new ObjectFormatException(path, "Out of range ["
+                        + (def.min() == null ? "-∞" : def.min()) + ", "
+                        + (def.max() == null ? "+∞" : def.max()) + "]");
+            }
+        }
+    }
+
+    private static double rangeBound(ObjectDef def, double value) {
+        return def.type() == PropertyType.INT ? value : (float) value;
     }
 
     private static void validateTrack(TrackTypeId track, TrackTypeSchema schema, List<String> issues) {

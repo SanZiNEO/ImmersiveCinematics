@@ -1,7 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.spi;
 
 /**
- * 第三方轨道的播放回调：由注册方实现，{@code TrackRegistry} 在片段活跃期内逐帧驱动。
+ * Playback callbacks for a registered track, clip type, object, or object group.
  *
  * <p>调用线程 = <b>客户端渲染帧主线程</b>。实现里不得做阻塞 IO / 长耗时计算；
  * 每帧读取 {@link TrackContext} 的采样值并写入自己的渲染目标。</p>
@@ -16,7 +16,7 @@ package com.immersivecinematics.immersive_cinematics.spi;
 public interface TrackPlayer {
 
     /**
-     * 片段开始驱动：初始化本片段的资源。每个活跃期只调用一次。
+     * Initialize the clip's resources. Values and execution metadata have been sampled before this call.
      *
      * @param ctx 本帧上下文（只在本调用期内有效）
      */

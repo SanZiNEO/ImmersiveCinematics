@@ -20,6 +20,18 @@ public final class ImmersiveCinematics {
         // 平台入口负责：设置 NetworkBridge、注册服务端/客户端事件、注册键位
     }
 
+    /**
+     * 显式关闭第三方注册窗口（幂等）。平台入口在“所有模组初始化完成、脚本加载之前”调用：
+     * Fabric = {@code ServerLifecycleEvents.SERVER_STARTING} / {@code ClientLifecycleEvents.CLIENT_STARTED}；
+     * Forge = {@code FMLLoadCompleteEvent}（最低优先级）。
+     *
+     * <p>若平台事件不可用，仍由 {@link com.immersivecinematics.immersive_cinematics.script.ScriptParser#parse}
+     * 的首行按既有契约冻结。绝不能在模组构造器 / {@code onInitialize} 内调用——那会早于其它模组注册。</p>
+     */
+    public static void closeRegistration() {
+        TrackRegistry.freeze();
+    }
+
     private static void registerTriggerTypes() {
         TriggerRegistry.register(new TriggerType("location", ListenStrategy.POLLING, Config.triggerPollIntervalLocation,
                 (p, c, ctx) -> Evaluators.evaluateLocation(p, c, ctx)));

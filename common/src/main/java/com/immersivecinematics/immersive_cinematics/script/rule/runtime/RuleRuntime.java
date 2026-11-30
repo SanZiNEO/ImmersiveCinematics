@@ -18,6 +18,7 @@ import com.immersivecinematics.immersive_cinematics.script.rule.RuleDefinition;
 import com.immersivecinematics.immersive_cinematics.script.rule.RuleRelease;
 import com.immersivecinematics.immersive_cinematics.script.rule.RuleReleaseKind;
 import com.immersivecinematics.immersive_cinematics.script.rule.RuleSchedule;
+import com.immersivecinematics.immersive_cinematics.spi.JudgmentContext;
 import com.immersivecinematics.immersive_cinematics.util.Clock;
 import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 
@@ -116,6 +117,10 @@ public final class RuleRuntime {
     private RuleBinding[] bindings = new RuleBinding[0];
     private RuleActivation[] activations = new RuleActivation[0];
 
+    /** 含判定的条件树 → 预编译求值计划；不含判定为 {@code null}（原 ClientConditions 快速路径）；
+     *  含判定但编译失败为 {@link JudgmentConditions#NEVER}（整条树永不成立，不回落内置求值）。 */
+    private JudgmentConditions.Plan[] conditionPlans = new JudgmentConditions.Plan[0];
+
     /** 各绑定的持有来源字符串（预分配，帧内不拼串）。 */
     private String[] holdSources = new String[0];
 
@@ -146,6 +151,19 @@ public final class RuleRuntime {
 
     /** 事实查询适配器（复用实例，帧内不新建）。 */
     private final FactSource factSource = new RuntimeFactSource();
+
+    /** 判定上下文的事实面：同一份实例事实，按字符串 id 查询。 */
+    private final JudgmentContext.RuleFacts judgmentFacts = new JudgmentContext.RuleFacts() {
+        @Override
+        public boolean clipFact(String clipId, boolean started) {
+            return factSource.clipFact(clipId, started);
+        }
+
+        @Override
+        public boolean ruleFact(String bindingId, boolean actionCompleted) {
+            return factSource.ruleFact(bindingId, actionCompleted);
+        }
+    };
 
     /** 本引擎是否造成了当前挂起（只解除自己造成的挂起，不碰其它来源）。 */
     private boolean frozenByRules;
@@ -222,6 +240,7 @@ public final class RuleRuntime {
         activations = new RuleActivation[count];
         holdSources = new String[count];
         diagnosedExecutions = new long[count];
+        conditionPlans = new JudgmentConditions.Plan[count];
         pending = new PendingAction[Math.max(4, count * 2)];
         for (int i = 0; i < count; i++) {
             RuleBinding binding = list.get(i);
@@ -231,6 +250,21 @@ public final class RuleRuntime {
             bindings[i] = binding;
             activations[i] = activation;
             holdSources[i] = SuspensionLedger.RULE_HOLD_PREFIX + binding.id();
+            if (binding.definition().hasJudgmentConditions()) {
+                // 参数归一 / 校验在播放开始时一次完成（不在帧内解析 JSON）；计划直接携带 Prepared。
+                // 程序化构造的坏规则只让本条失效，不拖垮同实例其它健康绑定。
+                try {
+                    conditionPlans[i] = JudgmentConditions.compile(binding.definition().condition());
+                } catch (RuntimeException e) {
+                    // 编译失败 = 整条条件树永不成立：写入恒假计划，绝不能留 null——
+                    // null 在 stepBinding 里表示「不含判定」，会回落内置求值，
+                    // 而 any 的内置兄弟会把非法判定树变真（「永不成立」契约）。
+                    conditionPlans[i] = JudgmentConditions.NEVER;
+                    ErrorLog.logRateLimited("Rules", "judgment:compile:" + binding.id(), DIAGNOSTIC_INTERVAL_MS,
+                            "规则 " + binding.definition().id() + "（绑定 " + binding.id()
+                                    + "）的判定条件非法，该绑定按永不成立处理: " + e.getMessage(), e);
+                }
+            }
         }
         bindingCount = count;
         pauseReleasable = computePauseReleasable();
@@ -248,6 +282,7 @@ public final class RuleRuntime {
         activations = new RuleActivation[0];
         holdSources = new String[0];
         diagnosedExecutions = new long[0];
+        conditionPlans = new JudgmentConditions.Plan[0];
         pauseReleasable = false;
         unreachableClipId = null;
         unreachableTime = Double.NaN;
@@ -338,7 +373,18 @@ public final class RuleRuntime {
         }
 
         RuleDefinition definition = binding.definition();
-        boolean truth = ClientConditions.evaluate(definition.condition(), context, localTime, factSource);
+        JudgmentConditions.Plan plan = conditionPlans[index];
+        boolean truth;
+        if (plan == null) {
+            truth = ClientConditions.evaluate(definition.condition(), context, localTime, factSource);
+        } else if (plan.never()) {
+            // 判定树编译失败：整条树永不成立（不回落内置求值，也不建判定上下文 → 帧内零分配）
+            truth = false;
+        } else {
+            JudgmentContext.Rule ruleContext = new JudgmentContext.Rule(
+                    localTime, binding.clipId(), binding.id(), judgmentFacts);
+            truth = plan.test(context, localTime, factSource, ruleContext);
+        }
         boolean trigger;
         if (RuleDefinition.MODE_DWELL.equals(definition.mode())) {
             if (truth) {

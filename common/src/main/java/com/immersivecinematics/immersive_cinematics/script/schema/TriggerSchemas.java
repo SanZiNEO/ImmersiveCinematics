@@ -47,6 +47,7 @@ public final class TriggerSchemas {
                 "structure",
                 "gamestage",
                 "facing",
+                JudgmentRegistry.TYPE,
                 "all_of",
                 "any"
         );
@@ -86,6 +87,7 @@ public final class TriggerSchemas {
         map.put("structure", structure());
         map.put("gamestage", gamestage());
         map.put("facing", facing());
+        map.put(JudgmentRegistry.TYPE, judgment());
         map.put("all_of", combinator());
         map.put("any", combinator());
         return map;
@@ -265,6 +267,17 @@ public final class TriggerSchemas {
         m.put("pitch1", new FieldDef("float", 0f));
         m.put("yaw2", new FieldDef("float", 0f));
         m.put("pitch2", new FieldDef("float", 0f));
+        return m;
+    }
+
+    /**
+     * 判定引用节点：{@code id}（已注册判定）+ 可选 {@code args}；参数细节由
+     * {@link JudgmentRegistry#schemas()} 导出（本表只给通用节点字段，避免与注册表重复）。
+     */
+    private static Map<String, FieldDef> judgment() {
+        Map<String, FieldDef> m = new LinkedHashMap<>();
+        m.put("id", new FieldDef("string", null, true));
+        m.put("args", new FieldDef("object", null));
         return m;
     }
 

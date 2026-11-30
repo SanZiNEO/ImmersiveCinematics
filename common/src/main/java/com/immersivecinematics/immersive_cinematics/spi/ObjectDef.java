@@ -3,6 +3,8 @@ package com.immersivecinematics.immersive_cinematics.spi;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -55,6 +57,7 @@ public record ObjectDef(
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(mode, "mode");
         Objects.requireNonNull(type, "type");
+        defaultValue = immutableDefault(defaultValue);
         interp = interp == null ? Interp.NONE : interp;
         requires = requires == null || requires.isBlank() ? null : requires;
         enumValues = enumValues == null
@@ -64,6 +67,20 @@ public record ObjectDef(
                 ? Collections.emptyList()
                 : Collections.unmodifiableList(new ArrayList<>(appliesTo));
         nullable = nullable || type == PropertyType.NULLABLE_FLOAT;
+    }
+
+    private static Object immutableDefault(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<Object, Object> copy = new LinkedHashMap<>();
+            map.forEach((key, child) -> copy.put(key, immutableDefault(child)));
+            return Collections.unmodifiableMap(copy);
+        }
+        if (value instanceof List<?> list) {
+            List<Object> copy = new ArrayList<>(list.size());
+            for (Object child : list) copy.add(immutableDefault(child));
+            return Collections.unmodifiableList(copy);
+        }
+        return value;
     }
 
     /** 开始构造一条声明。 */

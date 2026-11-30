@@ -7,6 +7,8 @@ import com.immersivecinematics.immersive_cinematics.script.Clip;
 import com.immersivecinematics.immersive_cinematics.script.ScriptParser.ScriptParseException;
 import com.immersivecinematics.immersive_cinematics.script.execution.ClipExitPolicy;
 import com.immersivecinematics.immersive_cinematics.script.identity.ClipResolver;
+import com.immersivecinematics.immersive_cinematics.script.object.ObjectFormatException;
+import com.immersivecinematics.immersive_cinematics.script.schema.JudgmentRegistry;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -114,6 +116,11 @@ public final class RuleCollectionParser {
 
         JsonObject condition = requireObject(obj, path, "condition",
                 "需要对象（条件树，如 {\"type\":\"all_of\",\"list\":[...]}）");
+        try {
+            JudgmentRegistry.validateRule(condition, path + ".condition");
+        } catch (ObjectFormatException e) {
+            throw asParseException(e);
+        }
         List<JsonObject> actions = requireActions(obj, path);
 
         boolean once = RuleDefinition.DEFAULT_ONCE;
@@ -478,5 +485,18 @@ public final class RuleCollectionParser {
 
     private static boolean isNumber(JsonElement element) {
         return element.isJsonPrimitive() && element.getAsJsonPrimitive().isNumber();
+    }
+
+    /** 判定参数校验错误 → 解析异常（保留精确字段路径，不重复路径前缀）。 */
+    private static ScriptParseException asParseException(ObjectFormatException e) {
+        String fieldPath = e.fieldPath();
+        String message = e.getMessage();
+        if (fieldPath != null) {
+            String prefix = fieldPath + ": ";
+            if (message.startsWith(prefix)) {
+                message = message.substring(prefix.length());
+            }
+        }
+        return new ScriptParseException(fieldPath != null ? fieldPath : "<root>", message);
     }
 }
