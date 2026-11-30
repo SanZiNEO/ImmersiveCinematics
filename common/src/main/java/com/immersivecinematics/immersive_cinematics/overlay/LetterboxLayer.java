@@ -1,6 +1,11 @@
 package com.immersivecinematics.immersive_cinematics.overlay;
 
+import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderType;
+import org.joml.Matrix4f;
 
 /**
  * 画幅层（letterbox）—— 上下或左右黑边。
@@ -47,20 +52,67 @@ public class LetterboxLayer implements OverlayLayer {
         int alpha = (int) (opacity * fadeOutFactor() * 255);
         if (alpha <= 0) return;
 
-        int color = alpha << 24;
-        float contentHeight = screenWidth / targetAspectRatio;
-        if (contentHeight < screenHeight) {
-            // 目标画幅比窗口更宽 → 上下黑边（黑边高度 = 窗口高与内容高之差的一半，只在绘制落到像素）
-            int barHeight = Math.round((screenHeight - contentHeight) / 2.0f);
-            guiGraphics.fill(0, 0, screenWidth, barHeight, color);
-            guiGraphics.fill(0, screenHeight - barHeight, screenWidth, screenHeight, color);
-        } else if (contentHeight > screenHeight) {
-            // 目标画幅比窗口更窄 → 左右黑边（pillarbox，与上下黑边同一遮幅语义）
-            float contentWidth = screenHeight * targetAspectRatio;
-            int barWidth = Math.round((screenWidth - contentWidth) / 2.0f);
-            guiGraphics.fill(0, 0, barWidth, screenHeight, color);
-            guiGraphics.fill(screenWidth - barWidth, 0, screenWidth, screenHeight, color);
+        Window window = Minecraft.getInstance().getWindow();
+        double guiScale = window.getGuiScale();
+        if (guiScale <= 0.0) guiScale = 1.0;
+        int widthPhys = window.getWidth();
+        int heightPhys = window.getHeight();
+        if (widthPhys <= 0 || heightPhys <= 0) return;
+
+        // GUI 投影使用帧缓冲尺寸除以缩放倍率；传入的 GUI 尺寸已向上取整。
+        double widthGui = widthPhys / guiScale;
+        double heightGui = heightPhys / guiScale;
+        double contentHeight = widthGui / targetAspectRatio;
+        if (contentHeight < heightGui) {
+            renderBars(guiGraphics, true, (float) widthGui, heightPhys,
+                    (heightGui - contentHeight) / 2.0, guiScale, alpha);
+        } else if (contentHeight > heightGui) {
+            double contentWidth = heightGui * targetAspectRatio;
+            renderBars(guiGraphics, false, (float) heightGui, widthPhys,
+                    (widthGui - contentWidth) / 2.0, guiScale, alpha);
         }
+    }
+
+    private static void renderBars(GuiGraphics guiGraphics, boolean horizontal, float crossSize,
+                                   int screenPhys, double barGui, double guiScale, int alpha) {
+        double barPhys = Math.max(0.0, Math.min(barGui * guiScale, screenPhys / 2.0));
+        int fullPhys = (int) Math.floor(barPhys);
+        double frac = barPhys - fullPhys;
+        // 只剩一个中心像素时，两侧合并覆盖率并只画一次，避免重复叠加透明度。
+        boolean sharedCenter = screenPhys - 2 * fullPhys == 1;
+        int edgeAlpha = (int) Math.round(alpha * (sharedCenter ? 2.0 * frac : frac));
+        if (fullPhys == 0 && edgeAlpha == 0) return;
+
+        float nearInner = (float) (fullPhys / guiScale);
+        float farInner = (float) ((screenPhys - fullPhys) / guiScale);
+        Matrix4f pose = guiGraphics.pose().last().pose();
+        VertexConsumer buffer = guiGraphics.bufferSource().getBuffer(RenderType.gui());
+        if (fullPhys > 0) {
+            fillBar(buffer, pose, horizontal, crossSize, 0.0f, nearInner, alpha);
+            fillBar(buffer, pose, horizontal, crossSize, farInner, (float) (screenPhys / guiScale), alpha);
+        }
+        if (edgeAlpha > 0) {
+            fillBar(buffer, pose, horizontal, crossSize, nearInner, (float) ((fullPhys + 1) / guiScale), edgeAlpha);
+            if (!sharedCenter) {
+                fillBar(buffer, pose, horizontal, crossSize,
+                        (float) ((screenPhys - fullPhys - 1) / guiScale), farInner, edgeAlpha);
+            }
+        }
+        // 与 GuiGraphics.fill 一样通过 flush 提交 GUI 批次，保持覆盖层绘制顺序。
+        guiGraphics.flush();
+    }
+
+    private static void fillBar(VertexConsumer buffer, Matrix4f pose, boolean horizontal, float crossSize,
+                                float start, float end, int alpha) {
+        float minX = horizontal ? 0.0f : start;
+        float minY = horizontal ? start : 0.0f;
+        float maxX = horizontal ? crossSize : end;
+        float maxY = horizontal ? end : crossSize;
+        // GuiGraphics.fill 顶点顺序：右下、右上、左上、左下；颜色为黑色 RGBA。
+        buffer.vertex(pose, maxX, maxY, 0.0f).color(0, 0, 0, alpha).endVertex();
+        buffer.vertex(pose, maxX, minY, 0.0f).color(0, 0, 0, alpha).endVertex();
+        buffer.vertex(pose, minX, minY, 0.0f).color(0, 0, 0, alpha).endVertex();
+        buffer.vertex(pose, minX, maxY, 0.0f).color(0, 0, 0, alpha).endVertex();
     }
 
     @Override
