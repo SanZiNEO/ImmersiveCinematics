@@ -1,164 +1,182 @@
 package com.immersivecinematics.immersive_cinematics.script;
 
-import com.immersivecinematics.immersive_cinematics.camera.CameraManager;
-import com.immersivecinematics.immersive_cinematics.script.event.EventClipRuntime;
-import com.immersivecinematics.immersive_cinematics.script.event.EventKey;
-import com.immersivecinematics.immersive_cinematics.script.event.EventRecord;
+import com.immersivecinematics.immersive_cinematics.script.execution.ClipTimeSource;
+import com.immersivecinematics.immersive_cinematics.script.object.ClipValueView;
+import com.immersivecinematics.immersive_cinematics.script.object.SampledProperty;
 import com.immersivecinematics.immersive_cinematics.spi.TrackTypeId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
-/**
- * 玩家移动控制：EVENT 事件的 position(x/z) 驱动玩家平滑直线移动，假输入走原版移动链路。
- * 带 position 的事件 = 玩家目标点（多个 = 折线），相邻两点间直线移动；写 x/z = 世界绝对坐标，写 dx/dz = 相对激活位置（触发点）。
- * 假输入：{@code LocalPlayerMixin} 在 serverAiStep @HEAD 设 input 冲量 → 原版 travel() 完整链路
- * （碰撞/走路动画/脚步/自动跳跃），服务端零改动。
- * 被挡停在被挡处；播完/停止停在最后目标；游戏暂停 / 编辑器预览时不驱动。
- */
-public class PlayerMoveController {
+/** EVENT 的本地玩家控制：片段内独立采样，移动只修改原版 SELF 位移。 */
+public final class PlayerMoveController {
+    // 防止很远的目标让一次碰撞检测扫描大范围区块；步内沿目标方向等比缩短。
+    private static final double MAX_STEP = 4.0;
+    // 即使目标 Y 不变，也让原版碰撞探测脚下方块，保留 onGround 和脚步声。
+    private static final double GROUND_PROBE = 1.0e-6;
 
-    /** 到达判定阈值（格） */
-    private static final double ARRIVE_EPS = 0.05;
+    private final List<ControlClip> clips = new ArrayList<>();
+    private LocalPlayer actor;
+    private Level activationLevel;
+    private Vec3 origin = Vec3.ZERO;
+    private double targetX = Double.NaN;
+    private double targetY = Double.NaN;
+    private double targetZ = Double.NaN;
 
-    private static final class Target {
-        final double time;
-        final double x;
-        final double z;
-
-        Target(double time, double x, double z) {
-            this.time = time;
-            this.x = x;
-            this.z = z;
-        }
+    void onScriptStart(CinematicScript script, Vec3 origin, LocalPlayer actor) {
+        this.actor = actor;
+        this.activationLevel = actor.level();
+        this.origin = origin;
+        replaceScript(script);
     }
 
-    private final List<Target> targets = new ArrayList<>();
-    private int destIndex = 0;
-    private boolean moving = false;
-    private Target current;
-
-    /**
-     * 脚本开始时初始化：从 EVENT 轨道提取「带 position 的事件记录」，按全局时间排序。
-     *
-     * @param script    脚本数据
-     * @param originPos 脚本原点（{@code dx/dz} 的相对基准）
-     */
-    public void onScriptStart(CinematicScript script, Vec3 originPos) {
-        targets.clear();
-        destIndex = 0;
-        current = null;
-        moving = false;
-        if (script == null || script.getTimeline() == null) return;
-        double originX = originPos != null ? originPos.x : 0;
-        double originZ = originPos != null ? originPos.z : 0;
-        Object eventToken = new Object();
-        Set<EventKey> seen = new HashSet<>();
+    void replaceScript(CinematicScript script) {
+        release();
+        clips.clear();
+        if (actor == null) return;
         for (TimelineTrack track : script.getTimeline().getTracks()) {
             if (!TrackTypeId.EVENT.equals(track.getType())) continue;
-            for (Clip clip : track.getClips()) {
-                double clipStart = clip.getStartTime();
-                // 事件记录里的 position 原子配对；EventKey 去重（同片段/同下标只取一次）
-                EventClipRuntime runtime = EventClipRuntime.compile(clip, eventToken);
-                for (int i = 0; i < runtime.size(); i++) {
-                    EventRecord.Position position = runtime.record(i).position();
-                    if (position == null) continue;
-                    if (!seen.add(runtime.key(i))) continue;
-                    double x = position.relative() ? originX + position.x() : position.x();
-                    double z = position.relative() ? originZ + position.z() : position.z();
-                    targets.add(new Target(clipStart + runtime.record(i).time(), x, z));
-                }
-            }
+            for (Clip clip : track.getClips()) addClip(clip);
         }
-        targets.sort((a, b) -> Double.compare(a.time, b.time));
-        if (targets.size() >= 2) {
-            destIndex = 1; // 从 targets[0] 走向 targets[1]
-            moving = true;
+        for (Clip clip : script.getStandaloneClips()) {
+            if (TrackTypeId.EVENT.equals(clip.getTrackType())) addClip(clip);
         }
     }
 
-    /**
-     * 每渲染帧（脚本时间）更新当前移动目标；由 {@link ScriptPlayer#onRenderFrame} 调用。
-     *
-     * @param elapsed 脚本已播放时间（秒）
-     */
-    public void onRenderFrame(double elapsed) {
-        current = null;
-        if (!moving || targets.size() < 2) return;
+    private void addClip(Clip clip) {
+        ControlClip control = ControlClip.compile(clip);
+        if (control != null) clips.add(control);
+    }
+
+    /** 播放器已推进执行账本；只读活跃窗，不复用上一片段的轴目标。 */
+    void onRenderFrame(ClipTimeSource time, double elapsed, double deltaSeconds) {
+        if (clips.isEmpty()) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.isPaused() || CameraManager.INSTANCE.isEditorPlayback()) return;
+        if (mc.player != actor || mc.level != activationLevel) return;
 
-        // 未到段起点不动（段 = 前一个目标时间 → 当前目标时间）
-        if (elapsed < targets.get(destIndex - 1).time) return;
-        LocalPlayer p = mc.player;
-
-        // 已到达当前目标 → 推进（终点到达则停）
-        boolean advanced = true;
-        while (advanced && destIndex < targets.size()) {
-            Target t = targets.get(destIndex);
-            double dx = t.x - p.getX();
-            double dz = t.z - p.getZ();
-            if (dx * dx + dz * dz < ARRIVE_EPS * ARRIVE_EPS) {
-                destIndex++;
+        // 同一实例有重叠片段时，位置和朝向分别取最后一个提供目标的活跃片段。
+        ControlClip movement = null;
+        ControlClip rotation = null;
+        for (int i = clips.size() - 1; i >= 0; i--) {
+            ControlClip control = clips.get(i);
+            if (!time.isClipActive(control.clip(), elapsed)) continue;
+            if (movement == null && control.hasPosition()) movement = control;
+            if (rotation == null && control.hasRotation()) rotation = control;
+            if (movement != null && rotation != null) break;
+        }
+        if (movement != null && !actor.isPassenger()) {
+            double local = time.executionLocalTime(movement.clip(), elapsed);
+            boolean relative = movement.relative();
+            targetX = coordinate(movement.x(), local, relative ? origin.x : 0.0);
+            targetY = coordinate(movement.y(), local, relative ? origin.y : 0.0);
+            targetZ = coordinate(movement.z(), local, relative ? origin.z : 0.0);
+        }
+        if (rotation != null) {
+            double local = time.executionLocalTime(rotation.clip(), elapsed);
+            if (rotation.lookAt()) {
+                PlayerRotationController.aimAtPoint(actor, sample(rotation.lookX(), local),
+                        sample(rotation.lookY(), local), sample(rotation.lookZ(), local), rotation.smooth(), deltaSeconds);
             } else {
-                advanced = false;
+                PlayerRotationController.aim(actor, sample(rotation.yaw(), local), sample(rotation.pitch(), local),
+                        rotation.smooth(), deltaSeconds);
             }
         }
-        if (destIndex >= targets.size()) {
-            moving = false;
-            return;
+    }
+
+    /** 在 LocalPlayer.move 中替换受控轴；其它轴继续使用原版位移。无需改键盘状态或绕过碰撞。 */
+    public Vec3 constrainMovement(LocalPlayer player, Vec3 vanilla) {
+        if (player != actor || player.isPassenger()) return vanilla;
+        boolean x = Double.isFinite(targetX);
+        boolean y = Double.isFinite(targetY);
+        boolean z = Double.isFinite(targetZ);
+        if (!x && !y && !z) return vanilla;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != actor || mc.level != activationLevel) return vanilla;
+
+        double dx = x ? targetX - player.getX() : 0.0;
+        double dy = y ? targetY - player.getY() : 0.0;
+        double dz = z ? targetZ - player.getZ() : 0.0;
+        double largest = Math.max(Math.max(Math.abs(dx), Math.abs(dy)), Math.abs(dz));
+        if (largest > MAX_STEP) {
+            double scale = MAX_STEP / largest;
+            dx *= scale;
+            dy *= scale;
+            dz *= scale;
         }
-        current = targets.get(destIndex);
-    }
+        if (y && dy == 0.0 && !player.noPhysics) dy = -GROUND_PROBE;
 
-    /** 由 {@code LocalPlayerMixin} 调用：激活时把"朝当前目标"写成假输入 */
-    public void applyFakeInput(LocalPlayer player) {
-        if (current == null || player == null) return;
-        double dx = current.x - player.getX();
-        double dz = current.z - player.getZ();
-        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-        player.input.forwardImpulse = 1.0F;
-        player.input.leftImpulse = 0.0F;
-        // 朝向目标行走（yRotO 交原版插值，转身稍顺滑）
-        player.setYRot(yaw);
-    }
-
-    public boolean isMoving() {
-        return current != null;
-    }
-
-    /** 当前移动目标的世界 X 坐标（仅诊断日志用；无目标时为 {@link Double#NaN}）。 */
-    public double targetX() {
-        return current == null ? Double.NaN : current.x;
-    }
-
-    /** 当前移动目标的世界 Z 坐标（仅诊断日志用；无目标时为 {@link Double#NaN}）。 */
-    public double targetZ() {
-        return current == null ? Double.NaN : current.z;
-    }
-
-    /**
-     * 宏观循环折返瞬间：目标索引单调推进（{@link #destIndex}），回到起点需复位，
-     * 否则第二圈起不再驱动玩家移动。不清目标表（与脚本启动时同一份）。
-     */
-    public void onScriptLoop() {
-        current = null;
-        if (targets.size() >= 2) {
-            destIndex = 1; // 与 onScriptStart 一致：从 targets[0] 走向 targets[1]
-            moving = true;
+        // 受控轴由目标差驱动，不把被替换的原版速度积累到松手后的第一 tick。
+        Vec3 velocity = player.getDeltaMovement();
+        if ((x && velocity.x != 0.0) || (y && velocity.y != 0.0) || (z && velocity.z != 0.0)) {
+            player.setDeltaMovement(x ? 0.0 : velocity.x, y ? 0.0 : velocity.y, z ? 0.0 : velocity.z);
         }
+        if (!x) dx = vanilla.x;
+        if (!y) dy = vanilla.y;
+        if (!z) dz = vanilla.z;
+        return dx == vanilla.x && dy == vanilla.y && dz == vanilla.z ? vanilla : new Vec3(dx, dy, dz);
     }
 
-    /** 脚本停止/打断/结束 → 清状态（下一帧不再驱动输入） */
-    public void onStop() {
-        targets.clear();
-        destIndex = 0;
-        current = null;
-        moving = false;
+    public void release() {
+        targetX = Double.NaN;
+        targetY = Double.NaN;
+        targetZ = Double.NaN;
+    }
+
+    void onStop() {
+        release();
+        clips.clear();
+        actor = null;
+        activationLevel = null;
+        origin = Vec3.ZERO;
+    }
+
+    private static float sample(SampledProperty.Compiled channel, double local) {
+        return channel == null ? Float.NaN : channel.sampleFloat(local, Float.NaN);
+    }
+
+    private static double coordinate(SampledProperty.Compiled channel, double local, double offset) {
+        return offset + sample(channel, local);
+    }
+
+    private record ControlClip(Clip clip, boolean relative, boolean lookAt, boolean smooth,
+                               SampledProperty.Compiled x, SampledProperty.Compiled y, SampledProperty.Compiled z,
+                               SampledProperty.Compiled yaw, SampledProperty.Compiled pitch,
+                               SampledProperty.Compiled lookX, SampledProperty.Compiled lookY,
+                               SampledProperty.Compiled lookZ) {
+        static ControlClip compile(Clip clip) {
+            ClipValueView values = new ClipValueView(clip);
+            boolean lookAt = values.b("look_at", false);
+            SampledProperty.Compiled x = channel(clip, "position.x");
+            SampledProperty.Compiled y = channel(clip, "position.y");
+            SampledProperty.Compiled z = channel(clip, "position.z");
+            SampledProperty.Compiled yaw = lookAt ? null : channel(clip, "yaw");
+            SampledProperty.Compiled pitch = lookAt ? null : channel(clip, "pitch");
+            SampledProperty.Compiled lookX = lookAt ? channel(clip, "look_at_target_x") : null;
+            SampledProperty.Compiled lookY = lookAt ? channel(clip, "look_at_target_y") : null;
+            SampledProperty.Compiled lookZ = lookAt ? channel(clip, "look_at_target_z") : null;
+            if (x == null && y == null && z == null && yaw == null && pitch == null
+                    && (lookX == null || lookY == null || lookZ == null)) return null;
+            return new ControlClip(clip, "relative".equals(values.s("position_mode", "relative")), lookAt,
+                    "smooth".equals(values.s("rotation_mode", "direct")), x, y, z, yaw, pitch, lookX, lookY, lookZ);
+        }
+
+        private static SampledProperty.Compiled channel(Clip clip, String path) {
+            SampledProperty property = clip.getObjects().get(path);
+            if (property == null) return null;
+            SampledProperty.Compiled compiled = property.compile(clip.getDuration(), clip.isInfinite());
+            return compiled.frameCount() == 0 && property.value() == null ? null : compiled;
+        }
+
+        boolean hasPosition() {
+            return x != null || y != null || z != null;
+        }
+
+        boolean hasRotation() {
+            return lookAt ? lookX != null && lookY != null && lookZ != null : yaw != null || pitch != null;
+        }
     }
 }

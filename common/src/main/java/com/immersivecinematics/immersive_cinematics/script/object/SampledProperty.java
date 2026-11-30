@@ -14,7 +14,7 @@ import java.util.Objects;
  * <p>实例不可变。构造期做形态校验：
  * <ul>
  *   <li>{@code mode=value} 不许 keyframes，且 {@code interp=none}；</li>
- *   <li>{@code mode=event} 必须有 keyframes、{@code type=event_record}、{@code interp=none}；</li>
+ *   <li>{@code mode=event} 允许字符串或有关键帧的事件记录，{@code interp=none}；</li>
  *   <li>{@code mode=animated} 必须 {@code interp!=none}、{@code type!=event_record}；</li>
  *   <li>keyframes 的 time 必须有限且严格递增。</li>
  * </ul>
@@ -73,11 +73,11 @@ public final class SampledProperty {
                 }
             }
             case EVENT -> {
-                if (copy.isEmpty()) {
-                    throw new IllegalArgumentException(path + ": mode=event 必须有 keyframes");
+                if (type != PropertyType.STRING && type != PropertyType.EVENT_RECORD) {
+                    throw new IllegalArgumentException(path + ": mode=event 的 type 必须是 string 或 event_record");
                 }
-                if (type != PropertyType.EVENT_RECORD) {
-                    throw new IllegalArgumentException(path + ": mode=event 的 type 必须是 event_record");
+                if (copy.isEmpty() && (type == PropertyType.EVENT_RECORD || !(value instanceof String))) {
+                    throw new IllegalArgumentException(path + ": mode=event 需要事件值");
                 }
                 if (interp != Interp.NONE) {
                     throw new IllegalArgumentException(path + ": mode=event 时 interp 必须为 none");
@@ -173,7 +173,12 @@ public final class SampledProperty {
         String[] strings = null;
         Object[] records = null;
 
-        if (type == PropertyType.FLOAT) {
+        if (mode == PropertyMode.EVENT) {
+            records = new Object[count];
+            for (int i = 0; i < count; i++) {
+                records[i] = type == PropertyType.STRING ? requireString(kept.get(i), i) : requireRecord(kept.get(i), i);
+            }
+        } else if (type == PropertyType.FLOAT) {
             floats = new float[count];
             for (int i = 0; i < count; i++) {
                 floats[i] = requireFloat(kept.get(i), i);
@@ -202,11 +207,6 @@ public final class SampledProperty {
             strings = new String[count];
             for (int i = 0; i < count; i++) {
                 strings[i] = requireString(kept.get(i), i);
-            }
-        } else if (type == PropertyType.EVENT_RECORD) {
-            records = new Object[count];
-            for (int i = 0; i < count; i++) {
-                records[i] = requireRecord(kept.get(i), i);
             }
         }
         return new Compiled(type, interp, value, times, floats, present, ints, bools, strings, records);
@@ -407,7 +407,7 @@ public final class SampledProperty {
          * @return 采样值；类型不匹配返回 {@code fallback}
          */
         public String sampleString(double t, String fallback) {
-            if (type != PropertyType.STRING && type != PropertyType.ENUM && type != PropertyType.REF) {
+            if (strings == null) {
                 return fallback;
             }
             if (times.length == 0) {
@@ -473,15 +473,15 @@ public final class SampledProperty {
             return true;
         }
 
-        /** 事件数量；非 {@code event_record} 属性返回 0。 */
+        /** 范围内的离散事件关键帧数量；非 {@code event} 属性返回 0。 */
         public int eventCount() {
             return records == null ? 0 : records.length;
         }
 
-        /** 第 {@code index} 个事件记录值；只在 {@code event_record} 属性上调用。 */
+        /** 第 {@code index} 个离散事件关键帧的字符串或记录值。 */
         public Object eventValue(int index) {
             if (records == null) {
-                throw new IllegalStateException("不是 event_record 属性，没有事件值");
+                throw new IllegalStateException("不是 event 属性，没有事件值");
             }
             if (index < 0 || index >= records.length) {
                 throw new IndexOutOfBoundsException("事件下标越界: " + index);

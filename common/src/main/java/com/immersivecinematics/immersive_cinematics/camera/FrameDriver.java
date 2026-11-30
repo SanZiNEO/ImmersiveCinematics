@@ -173,12 +173,14 @@ final class FrameDriver {
                     // 本实例已播放时间（不是帧驱动的时钟读数）：并行实例的起始读数各不相同，且挂起中要冻结，
                     // 用绝对时钟读数当 elapsed 会误判活跃（见下方 hasActiveCameraTrack）。
                     double instanceTime = player.getElapsedSeconds();
+                    boolean controlPlayer = instance == registry.topInstance() && instance.allowsPlayerControl();
                     // 末帧保持（{@code holdAtEnd}）：驻留点取执行账本的实际内容末端，让最后一帧保持住
                     // （不是 total_duration——统计位，可能短于实际内容）
-                    if (player.isFinished() && instance.isHoldAtEnd()) {
+                    if (instance.isHoldAtEnd() && player.isFinished()) {
                         instanceTime = player.holdElapsed();
+                        controlPlayer = false;
                     }
-                    player.onRenderFrame(instanceTime);
+                    player.onRenderFrame(instanceTime, deltaSeconds, controlPlayer);
                     // 判定规则：轨道分发之后逐实例判定（挂起 / 恢复 / 动作都作用在本实例上）
                     boolean suspendedBefore = player.isSuspended();
                     // 规则动作工件（camera_set / overlay_set / adjust_set）到期回收：窗末按片段活跃窗计

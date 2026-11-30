@@ -157,8 +157,8 @@ public final class ObjectSchemaValidator {
                 }
             }
             case EVENT -> {
-                if (type != PropertyType.EVENT_RECORD) {
-                    issues.add(where + ": mode=event 的 type 必须是 event_record");
+                if (type != PropertyType.STRING && type != PropertyType.EVENT_RECORD) {
+                    issues.add(where + ": mode=event 的 type 必须是 string 或 event_record");
                 }
                 if (def.interp() != Interp.NONE) {
                     issues.add(where + ": mode=event 时 interp 必须为 none");

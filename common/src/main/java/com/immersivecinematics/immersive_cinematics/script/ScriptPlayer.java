@@ -77,7 +77,7 @@ public class ScriptPlayer implements ClipTimeSource {
     // 相对模式基准位置（玩家激活时的位置）
     private Vec3 originPos = Vec3.ZERO;
 
-    // 玩家移动控制（EVENT 关键帧 position 驱动，假输入走原版链路；不建 TrackDriver，直接读 EVENT 轨道数据）
+    // EVENT 的玩家位置/朝向随本实例执行账本采样，命令由服务端独立推进。
     private final PlayerMoveController playerMovement = new PlayerMoveController();
 
     /**
@@ -154,7 +154,7 @@ public class ScriptPlayer implements ClipTimeSource {
 
     /**
      * 隐式轨道表：脚本级独立片段（{@code clips[]}）按 {@code track} 类型分组，每个不同类型一条，
-     * 顺序 = 首次出现顺序；{@code EVENT} 无客户端驱动，不建。
+     * 顺序 = 首次出现顺序；{@code EVENT} 的玩家控制不经 TrackDriver，不建。
      *
      * <p>隐式轨道索引 = {@code timeline.tracks.size() + k}（k = 本表下标），与 timeline 轨道索引空间
      * 不相交——独立片段不混入 timeline 轨道，同类型多轨道的既有行为不受影响。与 {@link #script} 同源，
@@ -240,8 +240,7 @@ public class ScriptPlayer implements ClipTimeSource {
         }
         // 片段对象已换：CAMERA lane 的曲线解析结果失效
         cameraLaneCurves.clear();
-        // 玩家移动控制：增量替换后重新提取 EVENT position 关键帧
-        playerMovement.onScriptStart(newScript, originPos);
+        playerMovement.replaceScript(newScript);
     }
     /**
      * 轨道布局相同判断：timeline 轨道与隐式轨道的「数量 + 类型顺序」都一致（忽略 clip 内容）。
@@ -264,8 +263,7 @@ public class ScriptPlayer implements ClipTimeSource {
 
     /**
      * 由脚本级独立片段建隐式轨道表：按 {@code track} 类型分组，每个不同类型一条，顺序 = 首次出现顺序。
-     * {@code EVENT} 无客户端驱动，不建轨道（{@link TrackRegistry#createDriver} 对它返回 {@code null}，
-     * 建了也只是占一个永不查询的索引）。
+     * {@code EVENT} 的玩家控制另走 {@link PlayerMoveController}，不占 TrackDriver 索引。
      */
     private static List<TimelineTrack> buildImplicitTracks(CinematicScript script) {
         if (script == null) return Collections.emptyList();
@@ -294,7 +292,7 @@ public class ScriptPlayer implements ClipTimeSource {
         List<TimelineTrack> tracks = script.getTimeline().getTracks();
         for (int ti = 0; ti < tracks.size(); ti++) {
             TimelineTrack track = tracks.get(ti);
-            // EVENT 轨道不在客户端处理：TrackRegistry.createDriver 对它返回 null
+            // EVENT 不建 TrackDriver：玩家控制与命令分别走各自的路径。
             TrackDriver driver = TrackRegistry.createDriver(track.getType(), this, originPos,
                     CameraManager.INSTANCE, OverlayManager.INSTANCE, ti);
             if (driver != null) {
@@ -374,6 +372,7 @@ public class ScriptPlayer implements ClipTimeSource {
     public void start(CinematicScript script, double preExecuteAt) {
         // 替换 trackPlayers 前先清理旧实例（否则 AudioTrackPlayer 的 OpenAL source 泄漏 → 重复播放 / 无法停止）
         cleanupTrackPlayers();
+        playerMovement.onStop();
         // LUT：start 顶掉的旧脚本的 clip 引用一并释放（此时 this.script 仍指向旧脚本）
         releaseLutClipRefs(this.script);
 
@@ -417,8 +416,7 @@ public class ScriptPlayer implements ClipTimeSource {
         // 创建 TrackDriver 实例（replaceScript 复用；传轨道索引支持同类型多轨道）
         buildTrackPlayers(script);
 
-        // 玩家移动控制：提取 EVENT position 关键帧
-        playerMovement.onScriptStart(script, originPos);
+        playerMovement.onScriptStart(script, originPos, mc.player);
 
         // 预执行第一帧（避免首帧闪烁）— 用调用方期望的 elapsed（编辑器播放 = previewTime，避免 t=0 跳变）
         double elapsedSeconds = preExecuteAt;
@@ -448,7 +446,7 @@ public class ScriptPlayer implements ClipTimeSource {
         cleanupTrackPlayers();
         // LUT：本脚本的 clip 引用释放（按路径共享的解析缓存不动；资源重载走 CubeLutLoader#clearCache）
         releaseLutClipRefs(this.script);
-        // 玩家移动控制：停止驱动
+        // 停止 EVENT 玩家控制
         playerMovement.onStop();
 
         this.playing = false;
@@ -599,15 +597,18 @@ public class ScriptPlayer implements ClipTimeSource {
      *
      * @param elapsedSeconds 本实例已播放秒（由调用方按本实例时钟换算：挂起时 = 保持位，
      *                       hold_at_end 时 = 钳制到内容末端的读数）——本方法不再自行读时钟
+     * @param deltaSeconds  真实渲染帧间隔，用于玩家视角阻尼
+     * @param controlPlayer 本实例本帧是否允许接管本地玩家
      */
-    public void onRenderFrame(double elapsedSeconds) {
+    public void onRenderFrame(double elapsedSeconds, double deltaSeconds, boolean controlPlayer) {
+        playerMovement.release();
         if (!playing || script == null) return;
 
         double contentEnd = script.hasFiniteContentEnd() ? script.contentEnd() : -1.0;
 
         if (isMacroLoopActive()) {
             // 宏观循环（repeat）：从 a 到 b 重复执行；对外分发的一律是圈内局部时间。
-            // 作用点唯一——TrackDriver / PlayerMoveController 拿到的是圈内局部时间，不感知循环。
+            // 轨道和 EVENT 玩家控制都使用圈内局部时间。
             double local = localTimeFor(elapsedSeconds);
             if (Double.isNaN(local)) {
                 // 有限次数已播完：isFinished() 为 true，由 CameraManager 走自然结束
@@ -616,7 +617,6 @@ public class ScriptPlayer implements ClipTimeSource {
             // 圈边界（本帧局部时间 < 上帧）→ 折返重置（其余状态每帧按时间重查，天然自愈）
             boolean folded = !Double.isNaN(lastLocalElapsed) && local < lastLocalElapsed;
             if (folded) {
-                playerMovement.onScriptLoop();
                 for (TrackDriver tp : trackPlayers) {
                     try {
                         tp.onLoopRestart();
@@ -646,6 +646,7 @@ public class ScriptPlayer implements ClipTimeSource {
                 // （isFinished() 为 true，由调用方走自然结束 / 驻留）
                 if (script.getMeta().isHoldAtEnd()) {
                     elapsedSeconds = holdElapsed();
+                    controlPlayer = false;
                 } else {
                     return;
                 }
@@ -671,8 +672,7 @@ public class ScriptPlayer implements ClipTimeSource {
             oneShotHost.pruneOneShots();
         }
 
-        // 玩家移动控制（EVENT position 关键帧驱动，与相机同一虚拟时钟，暂停感知）
-        playerMovement.onRenderFrame(elapsedSeconds);
+        if (controlPlayer) playerMovement.onRenderFrame(this, elapsedSeconds, deltaSeconds);
     }
 
     /**
@@ -682,6 +682,7 @@ public class ScriptPlayer implements ClipTimeSource {
     public void beginSuspend() {
         if (isSuspended()) return;
         heldElapsed = getElapsedSeconds();
+        playerMovement.release();
     }
 
     /**
@@ -718,6 +719,7 @@ public class ScriptPlayer implements ClipTimeSource {
         this.startGameTimeSeconds = currentGameTimeSeconds - desiredElapsedSeconds;
         if (isSuspended()) heldElapsed = desiredElapsedSeconds;
         executions.reset(desiredElapsedSeconds);
+        playerMovement.release();
     }
 
     /**

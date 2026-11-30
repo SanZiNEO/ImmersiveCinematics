@@ -112,14 +112,19 @@ public final class ObjectParser {
         }
 
         Object value = hasValue
-                ? fromJson(def, property.get("value"), propertyPath, propertyPath + ".value")
+                ? ObjectCodec.fromJson(def, property.get("value"), propertyPath, propertyPath + ".value")
                 : null;
         List<ObjectKeyframe> keyframes = hasKeyframes
-                ? parseKeyframes(path, property.get("keyframes"), propertyPath, def)
+                ? parseKeyframes(property.get("keyframes"), propertyPath, def)
                 : List.of();
 
         if (def.mode() == PropertyMode.EVENT && keyframes.isEmpty()) {
-            throw new ObjectFormatException(propertyPath, "mode=event 必须有 keyframes");
+            if (def.type() == PropertyType.EVENT_RECORD) {
+                throw new ObjectFormatException(propertyPath, "mode=event 必须有 keyframes");
+            }
+            if (!hasValue) {
+                throw new ObjectFormatException(propertyPath, "mode=event 需要 value 或非空 keyframes");
+            }
         }
         if (def.required() && !hasValue && !hasEffectiveKeyframe(keyframes, duration, infinite)
                 && def.defaultValue() == null) {
@@ -129,8 +134,7 @@ public final class ObjectParser {
         return new SampledProperty(path, def.mode(), def.type(), interpOf(def), value, keyframes);
     }
 
-    private static List<ObjectKeyframe> parseKeyframes(String path, JsonElement json, String propertyPath,
-                                                       ObjectDef def) {
+    private static List<ObjectKeyframe> parseKeyframes(JsonElement json, String propertyPath, ObjectDef def) {
         if (json == null || !json.isJsonArray()) {
             throw new ObjectFormatException(propertyPath + ".keyframes", "需要数组");
         }
@@ -158,7 +162,7 @@ public final class ObjectParser {
                         "关键帧时间必须单调递增，前一帧: " + previous);
             }
             previous = time;
-            Object value = fromJson(def, keyframe.get("value"), propertyPath, keyframePath + ".value");
+            Object value = ObjectCodec.fromJson(def, keyframe.get("value"), propertyPath, keyframePath + ".value");
             keyframes.add(new ObjectKeyframe(time, value));
         }
         return keyframes;
@@ -175,15 +179,6 @@ public final class ObjectParser {
             throw new ObjectFormatException(keyframePath + ".time", "必须为有限数字");
         }
         return time;
-    }
-
-    /**
-     * 值转换：事件记录的类型判定依赖路径末段（{@code event} / {@code mod_event}），
-     * 故事件记录使用属性路径本身，其余类型用 {@code .value}（错误信息带完整字段路径）。
-     */
-    private static Object fromJson(ObjectDef def, JsonElement json, String propertyPath, String valuePath) {
-        String codecPath = def.type() == PropertyType.EVENT_RECORD ? propertyPath : valuePath;
-        return ObjectCodec.fromJson(def.type(), json, codecPath);
     }
 
     /**

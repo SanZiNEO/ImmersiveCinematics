@@ -12,7 +12,7 @@ import java.util.List;
  * <ul>
  *   <li>前跳：目标之前的记录不再补触发（游标已越过）；</li>
  *   <li>后跳回退：目标之后的记录可再次触发（已触发标记被清空）；</li>
- *   <li>目标落在片段之前 = 回到片段开头；落在有限片段之后 = 停在片段末尾（不会越界推进）。</li>
+ *   <li>目标落在片段之前 = 回到第一条事件之前；落在有限片段之后 = 停在片段末尾。</li>
  * </ul>
  *
  * <p>无其它副作用：不读写暂停态、时间线基准、扫描进度等 {@code ScriptPlayback} 字段，
@@ -23,8 +23,7 @@ public final class EventSeekPlan {
     private EventSeekPlan() {}
 
     /**
-     * 把每条事件运行时重置到 {@code targetSeconds}（全局秒）对应的片段局部时间；越界钳制到
-     * {@code [0, duration]}（无限片段不钳上界）。
+     * 把事件运行时重置到 {@code targetSeconds}（全局秒）对应的片段局部时间。
      *
      * @param eventClips    事件片段表（{@code ScriptPlayback.eventClips}）
      * @param runtimes      与 {@code eventClips} 一一对应的事件运行时（{@code ScriptPlayback.eventRuntimes}）
@@ -38,7 +37,7 @@ public final class EventSeekPlan {
             Clip clip = eventClips.get(i);
             EventClipRuntime runtime = runtimes.get(i);
             if (clip == null || runtime == null) continue;
-            runtime.reset(localTime(clip, target));
+            runtime.reset(target < clip.getStartTime() ? Double.NEGATIVE_INFINITY : localTime(clip, target));
         }
     }
 

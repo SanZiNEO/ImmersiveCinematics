@@ -16,7 +16,7 @@ import java.util.function.Consumer;
  * 单片段事件编译结果：离散记录 + 稳定身份 + 边沿游标。
  *
  * <p>事件不是采样属性：{@link #compile(Clip, Object)} 在加载/实例创建时把
- * {@code objects.event}（EVENT）或 {@code objects.mod_event}（MOD_EVENT）的记录读成数组；
+ * {@code objects.command}（EVENT）或 {@code objects.mod_event}（MOD_EVENT）的离散值读成数组；
  * 超界事件（{@code time > duration}）在编译期丢弃。</p>
  *
  * <p>游标语义：{@link #advance(double)} / {@link #poll(double, Consumer)} 只触发
@@ -29,7 +29,6 @@ import java.util.function.Consumer;
  */
 public final class EventClipRuntime {
 
-    private static final String EVENT_PATH = "event";
     private static final String MOD_EVENT_PATH = "mod_event";
     private static final String COMMAND = "command";
 
@@ -49,8 +48,8 @@ public final class EventClipRuntime {
     /**
      * 编译片段的事件列表。
      *
-     * <p>从对象模型读（{@code event} / {@code mod_event}，按片段轨道类型选择）；
-     * 片段没有事件对象时返回空运行时。</p>
+     * <p>从对象模型读（{@code command} / {@code mod_event}，按片段轨道类型选择）；
+     * 命令没有范围内关键帧时，静态值作为 time=0 的命令。片段没有事件对象时返回空运行时。</p>
      *
      * @param clip          片段
      * @param instanceToken 播放实例令牌；{@code null} 时退回片段身份（仅探针/无实例场景）
@@ -59,21 +58,27 @@ public final class EventClipRuntime {
         Objects.requireNonNull(clip, "clip");
         Object token = instanceToken != null ? instanceToken : clip;
         boolean modEvent = TrackTypeId.MOD_EVENT.equals(clip.getTrackType());
-        String path = modEvent ? MOD_EVENT_PATH : EVENT_PATH;
+        String path = modEvent ? MOD_EVENT_PATH : COMMAND;
 
         List<EventRecord> records = new ArrayList<>();
         List<EventKey> keys = new ArrayList<>();
 
         SampledProperty property = clip.getObjects().get(path);
         if (property != null) {
-            ClipValueView values = new ClipValueView(clip);
-            String defaultType = values.s("event_type", modEvent ? MOD_EVENT_PATH : COMMAND);
+            ClipValueView values = modEvent ? new ClipValueView(clip) : null;
+            String defaultType = modEvent ? values.s("event_type", MOD_EVENT_PATH) : COMMAND;
             Object defaultData = modEvent ? values.struct("data") : null;
             SampledProperty.Compiled compiled = property.compile(clip.getDuration(), clip.isInfinite());
             int count = compiled.eventCount();
+            if (!modEvent && count == 0 && property.value() instanceof String command) {
+                records.add(new EventRecord(0.0, COMMAND, command, null));
+                keys.add(new EventKey(token, clip, path, 0));
+            }
             for (int i = 0; i < count; i++) {
-                EventRecord record = newRecord(compiled.timeAt(i), compiled.eventValue(i),
-                        defaultType, defaultData);
+                float time = compiled.timeAt(i);
+                Object raw = compiled.eventValue(i);
+                EventRecord record = modEvent ? modRecord(time, raw, defaultType, defaultData)
+                        : new EventRecord(time, COMMAND, (String) raw, null);
                 if (record == null) continue;
                 records.add(record);
                 keys.add(new EventKey(token, clip, path, i));
@@ -176,38 +181,13 @@ public final class EventClipRuntime {
         scannedThrough = target;
     }
 
-    /** 事件记录：{@code command}/{@code event_type}/{@code position}/{@code data}。 */
-    private static EventRecord newRecord(float time, Object raw, String defaultType, Object defaultData) {
+    private static EventRecord modRecord(float time, Object raw, String defaultType, Object defaultData) {
         if (!(raw instanceof Map<?, ?> map)) {
             return null;
         }
         String eventType = map.get("event_type") instanceof String type && !type.isEmpty()
                 ? type : defaultType;
-        String command = map.get("command") instanceof String text ? text : null;
-        EventRecord.Position position = positionOf(map.get("position"));
         Object data = map.containsKey("data") ? map.get("data") : defaultData;
-        return new EventRecord(time, eventType, command, position, data);
-    }
-
-    /** {@code {x,z}} = 绝对，{@code {dx,dz}} = 相对；不成对返回 {@code null}。 */
-    private static EventRecord.Position positionOf(Object raw) {
-        if (!(raw instanceof Map<?, ?> map)) {
-            return null;
-        }
-        Number x = number(map.get("x"));
-        Number z = number(map.get("z"));
-        if (x != null && z != null) {
-            return new EventRecord.Position(x.doubleValue(), z.doubleValue(), false);
-        }
-        Number dx = number(map.get("dx"));
-        Number dz = number(map.get("dz"));
-        if (dx != null && dz != null) {
-            return new EventRecord.Position(dx.doubleValue(), dz.doubleValue(), true);
-        }
-        return null;
-    }
-
-    private static Number number(Object value) {
-        return value instanceof Number number ? number : null;
+        return new EventRecord(time, eventType, null, data);
     }
 }

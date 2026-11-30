@@ -3,6 +3,7 @@ package com.immersivecinematics.immersive_cinematics.script.object;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.immersivecinematics.immersive_cinematics.spi.ObjectDef;
 import com.immersivecinematics.immersive_cinematics.spi.PropertyType;
 
 import java.util.ArrayList;
@@ -17,14 +18,8 @@ import java.util.Map;
  * <p>不做类型转换、不做别名：字符串数字不转 number，枚举不做模糊匹配，非有限数一律拒绝。
  * 失败抛 {@link ObjectFormatException}，文案与 parser / validator 的 {@code <path>: 需要…} 口径一致。</p>
  *
- * <p>事件记录形状（由路径末段决定）：
- * <ul>
- *   <li>{@code event}：{@code command}/{@code event_type}/{@code id}（字符串）、
- *       {@code position}（对象，恰好一组 {@code {x,z}} 或 {@code {dx,dz}}，数字有限）；</li>
- *   <li>{@code mod_event}：{@code event_type}（字符串）、{@code data}（对象，递归转
- *       {@code Map}/{@code List}/{@code String}/{@code Boolean}/{@code Float}/{@code null}）。</li>
- * </ul>
- * 返回值是不可变 {@code Map<String,Object>}。</p>
+ * <p>{@code mod_event} 记录为不可变 {@code Map<String,Object>}：{@code event_type} 是字符串，
+ * {@code data} 是对象（递归转为 Map/List/String/Boolean/Float/null）。EVENT 的命令走普通字符串转换。</p>
  */
 public final class ObjectCodec {
 
@@ -55,6 +50,17 @@ public final class ObjectCodec {
             case EVENT_RECORD -> readEventRecord(json, path);
             case STRUCT -> readData(json, path);
         };
+    }
+
+    /** 属性值的类型与枚举校验由解析器和静态校验器共用。 */
+    static Object fromJson(ObjectDef def, JsonElement json, String propertyPath, String valuePath) {
+        PropertyType type = def.type();
+        Object value = fromJson(type, json, type == PropertyType.EVENT_RECORD ? propertyPath : valuePath);
+        if (type == PropertyType.ENUM && !def.enumValues().contains(value)) {
+            throw new ObjectFormatException(valuePath, "不在枚举内（允许: "
+                    + String.join(", ", def.enumValues()) + "）");
+        }
+        return value;
     }
 
     private static Float readFiniteFloat(JsonElement json, String path, String message) {
@@ -102,45 +108,10 @@ public final class ObjectCodec {
         if (json == null || !json.isJsonObject()) {
             throw new ObjectFormatException(path, "需要对象（事件记录）");
         }
-        String suffix = lastSegment(path);
-        if ("event".equals(suffix)) {
-            return readEvent(json.getAsJsonObject(), path);
-        }
-        if ("mod_event".equals(suffix)) {
+        if ("mod_event".equals(lastSegment(path))) {
             return readModEvent(json.getAsJsonObject(), path);
         }
-        throw new ObjectFormatException(path, "未知事件记录路径（需要以 event / mod_event 结尾）");
-    }
-
-    private static Map<String, Object> readEvent(JsonObject object, String path) {
-        Map<String, Object> record = new LinkedHashMap<>();
-        for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
-            String key = entry.getKey();
-            String keyPath = path + "." + key;
-            switch (key) {
-                case "command", "event_type", "id" -> record.put(key, readString(entry.getValue(), keyPath));
-                case "position" -> record.put(key, readPosition(entry.getValue(), keyPath));
-                default -> throw new ObjectFormatException(path, "未知成员 " + key);
-            }
-        }
-        return Collections.unmodifiableMap(record);
-    }
-
-    private static Map<String, Object> readPosition(JsonElement json, String path) {
-        if (json == null || !json.isJsonObject()) {
-            throw new ObjectFormatException(path, "需要对象 {x,z} 或 {dx,dz}");
-        }
-        JsonObject object = json.getAsJsonObject();
-        boolean coordinates = object.has("x") && object.has("z");
-        boolean deltas = object.has("dx") && object.has("dz");
-        if (object.size() != 2 || coordinates == deltas) {
-            throw new ObjectFormatException(path, "需要对象 {x,z} 或 {dx,dz}");
-        }
-        Map<String, Object> position = new LinkedHashMap<>(4);
-        for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
-            position.put(entry.getKey(), readFiniteFloat(entry.getValue(), path + "." + entry.getKey(), "需要有限数字"));
-        }
-        return Collections.unmodifiableMap(position);
+        throw new ObjectFormatException(path, "未知事件记录路径（需要以 mod_event 结尾）");
     }
 
     private static Map<String, Object> readModEvent(JsonObject object, String path) {

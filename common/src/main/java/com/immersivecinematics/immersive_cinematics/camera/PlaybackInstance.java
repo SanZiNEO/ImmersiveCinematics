@@ -259,7 +259,7 @@ public final class PlaybackInstance implements ClipBranchHost {
                 beginHandoff(endpoint, gameTime, meta.getCameraHandoff().enter().duration());
             } else {
                 finishEnter(gameTime);
-                player.onRenderFrame(0.0);
+                player.onRenderFrame(0.0, 0.0, false);
             }
         }
     }
@@ -347,7 +347,6 @@ public final class PlaybackInstance implements ClipBranchHost {
         externalPose = destination;
         player.repositionAudio(exitFrame);
         player.stopOneShotSounds();
-        player.getPlayerMovement().onStop();
         beginHandoff(endpoint, gameTime, exitHandoff.duration());
         return true;
     }
@@ -429,6 +428,13 @@ public final class PlaybackInstance implements ClipBranchHost {
     /** 置入退场渐出态（渐出完成后 {@code CameraManager.deactivateNow} 才真正停用本实例）。 */
     void markStopping() {
         this.stopping = true;
+        player.getPlayerMovement().release();
+    }
+
+    /** 帧首的视角控制和 SELF 位移共用同一生命周期门。预览开启时维持既有隔离。 */
+    public boolean allowsPlayerControl() {
+        return !editorDriven && phase == Phase.PLAYING && !stopping && player.isPlaying() && !player.isSuspended()
+                && !Minecraft.getInstance().isPaused() && !CameraManager.INSTANCE.isEditorPlayback();
     }
 
     /** 置入退出原因。 */

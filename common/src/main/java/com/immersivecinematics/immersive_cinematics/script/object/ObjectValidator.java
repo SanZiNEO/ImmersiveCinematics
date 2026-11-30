@@ -278,7 +278,6 @@ public final class ObjectValidator {
                 check.checkAdjust();
                 check.checkCurves();
             });
-            CHECKERS.put(TrackTypeId.EVENT, Check::checkEvent);
             CHECKERS.put(TrackTypeId.MOD_EVENT, Check::checkModEvent);
         }
 
@@ -314,8 +313,12 @@ public final class ObjectValidator {
                     }
                 }
                 case EVENT -> {
-                    if (!hasKeyframes || !isNonEmptyArray(object.get("keyframes"))) {
-                        issues.add(prefix + path + ": mode=event 必须有 keyframes");
+                    if (!isNonEmptyArray(object.get("keyframes"))) {
+                        if (def.type() == PropertyType.EVENT_RECORD) {
+                            issues.add(prefix + path + ": mode=event 必须有 keyframes");
+                        } else if (!hasValue) {
+                            issues.add(prefix + path + ": mode=event 需要 value 或非空 keyframes");
+                        }
                     }
                 }
                 case ANIMATED -> {
@@ -384,17 +387,9 @@ public final class ObjectValidator {
         private void checkTyped(ObjectDef def, JsonElement value, String propertyPath, String fieldPath) {
             Object parsed;
             try {
-                parsed = ObjectCodec.fromJson(def.type(), value,
-                        def.type() == PropertyType.EVENT_RECORD ? propertyPath : fieldPath);
+                parsed = ObjectCodec.fromJson(def, value, propertyPath, fieldPath);
             } catch (ObjectFormatException e) {
                 issues.add(prefix + e.getMessage());
-                return;
-            }
-            if (def.type() == PropertyType.ENUM) {
-                if (!def.enumValues().contains(parsed)) {
-                    issues.add(prefix + fieldPath + ": 不在枚举内（允许: "
-                            + String.join(", ", def.enumValues()) + "）");
-                }
                 return;
             }
             if (parsed instanceof Float number) {
@@ -746,33 +741,11 @@ public final class ObjectValidator {
         }
 
         // ------------------------------------------------------------------
-        // EVENT / MOD_EVENT：event_type
+        // MOD_EVENT：event_type
         // ------------------------------------------------------------------
 
-        private void checkEvent() {
-            JsonArray frames = eventFrames("event");
-            if (frames == null) {
-                return;
-            }
-            String fallback = valueOf("event_type");
-            for (int i = 0; i < frames.size(); i++) {
-                JsonObject record = eventRecord(frames, i);
-                if (record == null) {
-                    continue;
-                }
-                String eventType = stringMember(record, "event_type");
-                if (eventType == null) {
-                    eventType = fallback;
-                }
-                if (!"command".equals(eventType)) {
-                    issues.add(prefix + "event.keyframes[" + i + "].value: EVENT 只接受 event_type=command（当前: "
-                            + eventType + "）");
-                }
-            }
-        }
-
         private void checkModEvent() {
-            JsonArray frames = eventFrames("mod_event");
+            JsonArray frames = modEventFrames();
             if (frames == null) {
                 return;
             }
@@ -793,9 +766,9 @@ public final class ObjectValidator {
             }
         }
 
-        /** 事件对象（{@code event} / {@code mod_event}）的 keyframes 数组；形态不对返回 {@code null}。 */
-        private JsonArray eventFrames(String path) {
-            JsonElement element = objects.get(path);
+        /** {@code mod_event} 的 keyframes 数组；形态不对返回 {@code null}。 */
+        private JsonArray modEventFrames() {
+            JsonElement element = objects.get("mod_event");
             if (element == null || !element.isJsonObject()) {
                 return null;
             }

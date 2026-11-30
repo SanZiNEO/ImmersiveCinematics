@@ -14,8 +14,8 @@ import java.util.Map;
 /**
  * 内置轨道的驱动工厂：id → 具体 {@link TrackDriver} 实现。
  *
- * <p>不含 {@link TrackTypeId#EVENT}（事件轨在服务端由 {@code ScriptEventManager} 驱动，客户端不建驱动），
- * 因此 {@link #factoryFor} 对它是 {@code null}——{@link TrackRegistry#createDriver} 据此返回 {@code null}。</p>
+ * <p>{@link TrackTypeId#EVENT} 不建 TrackDriver：服务端推进命令，客户端由
+ * {@code ScriptPlayer} 调度玩家位置与朝向。</p>
  */
 public final class BuiltinTrackDrivers {
 

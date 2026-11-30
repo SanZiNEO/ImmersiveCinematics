@@ -394,24 +394,21 @@ public class ScriptEventManager {
 
         for (int clipPos = 0; clipPos < pb.eventClips.size(); clipPos++) {
             Clip clip = pb.eventClips.get(clipPos);
-            float clipStart = clip.getStartTime();
-            float clipDuration = clip.getDuration();
-            float clipEnd = clipDuration < 0 ? Float.POSITIVE_INFINITY : clipStart + clipDuration;
+            double clipStart = clip.getStartTime();
+            double clipDuration = clip.getDuration();
+            double clipEnd = clipDuration < 0.0 ? Double.POSITIVE_INFINITY : clipStart + clipDuration;
 
             if (elapsed < clipStart || previous >= clipEnd) {
                 continue;
             }
 
-            double to = Math.min(elapsed, clipEnd);
-            if (!(to >= clipStart)) {
-                continue;
-            }
-
+            // 在局部时间钳制，保证 duration 上的关键帧不会因全局 float 加减舍入被漏掉。
+            double toLocal = elapsed >= clipEnd ? clipDuration : elapsed - clipStart;
             EventClipRuntime runtime = pb.eventRuntimes.get(clipPos);
             int start = runtime.cursor();
-            int end = runtime.advance(to - clipStart);
+            int end = runtime.advance(toLocal);
             for (int i = start; i < end; i++) {
-                fireEvent(pb, server, runtime.record(i), currentTick);
+                fireEvent(pb, server, runtime.record(i));
             }
         }
         pb.scannedThroughSeconds = elapsed;
@@ -419,19 +416,8 @@ public class ScriptEventManager {
         return false;
     }
 
-    /**
-     * 触发一条事件记录。EVENT 只接受 {@code event_type=command}；空命令是占位（已标记触发，不执行）。
-     * 其他事件类型跳过，并按实例限频告警（每 200 tick 最多一条）。
-     */
-    private void fireEvent(ScriptPlayback pb, MinecraftServer server, EventRecord record, int currentTick) {
-        if (!"command".equals(record.eventType())) {
-            if (currentTick - pb.unsupportedEventTypeWarnTick >= 200) {
-                pb.unsupportedEventTypeWarnTick = currentTick;
-                LOGGER.warn("Script '{}' EVENT 记录 event_type='{}' 不受支持（只接受 command），已跳过",
-                        pb.scriptId, record.eventType());
-            }
-            return;
-        }
+    /** 空命令是占位（游标已前进，不执行）。命令内容仅来自服务端加载的脚本。 */
+    private void fireEvent(ScriptPlayback pb, MinecraftServer server, EventRecord record) {
         String command = record.command();
         if (command == null || command.isEmpty()) {
             return;
@@ -625,12 +611,13 @@ public class ScriptEventManager {
         }
     }
 
-    /** 取脚本的全部 EVENT 轨片段（不再只取第一条），与客户端 {@code PlayerMoveController} 同口径。 */
+    /** 只编译有离散命令的 EVENT 轨片段；位置与朝向不参与服务端事件时间线。 */
     private List<Clip> extractEventClips(CinematicScript script) {
         List<Clip> clips = new ArrayList<>();
         for (TimelineTrack track : script.getTimeline().getTracks()) {
-            if (TrackTypeId.EVENT.equals(track.getType())) {
-                clips.addAll(track.getClips());
+            if (!TrackTypeId.EVENT.equals(track.getType())) continue;
+            for (Clip clip : track.getClips()) {
+                if (clip.getObjects().contains("command")) clips.add(clip);
             }
         }
         return clips;
@@ -667,8 +654,6 @@ public class ScriptEventManager {
         final List<Clip> eventClips;
         /** 上次扫描到的内容时间（全局秒）；{@code -inf} = 首帧从片段起点开始。 */
         float scannedThroughSeconds = Float.NEGATIVE_INFINITY;
-        /** 不支持的 {@code event_type} 最近一次告警的 tick（限频）。 */
-        int unsupportedEventTypeWarnTick = -1000;
         /** 非观看者 seek 最近一次告警的 tick（限频）。 */
         int unauthorizedSeekWarnTick = -1000;
         /** 观看者激活脚本时的位置 / 朝向（相对玩家激活位置的 CAMERA 关键帧基准） */

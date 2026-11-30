@@ -380,9 +380,25 @@ public final class TrackSchemas {
 
     private static Map<String, ObjectDef> eventObjects() {
         Map<String, ObjectDef> objects = new LinkedHashMap<>();
-        add(objects, ObjectDef.builder("event", PropertyMode.EVENT, PropertyType.EVENT_RECORD)
+        add(objects, ObjectDef.builder("command", PropertyMode.EVENT, PropertyType.STRING)
                 .section("event"));
-        add(objects, value("event_type", PropertyType.STRING, "command").section("event"));
+        add(objects, animated("position.x", PropertyType.FLOAT, Interp.LINEAR, null).section("position"));
+        add(objects, animated("position.y", PropertyType.FLOAT, Interp.LINEAR, null).section("position"));
+        add(objects, animated("position.z", PropertyType.FLOAT, Interp.LINEAR, null).section("position"));
+        add(objects, value("position_mode", PropertyType.ENUM, "relative")
+                .enumValues("relative", "absolute").section("position"));
+
+        add(objects, animated("yaw", PropertyType.FLOAT, Interp.ANGLE, null)
+                .unit("degree").section("orientation"));
+        add(objects, animated("pitch", PropertyType.FLOAT, Interp.LINEAR, null)
+                .unit("degree").section("orientation"));
+        add(objects, value("rotation_mode", PropertyType.ENUM, "direct")
+                .enumValues("direct", "smooth").section("orientation"));
+        add(objects, value("look_at", PropertyType.BOOL, false).section("orientation"));
+        // 与 CAMERA 的 coordinate 点源一样是世界坐标，不受 position_mode 影响。
+        add(objects, animated("look_at_target_x", PropertyType.FLOAT, Interp.LINEAR, null).section("orientation"));
+        add(objects, animated("look_at_target_y", PropertyType.FLOAT, Interp.LINEAR, null).section("orientation"));
+        add(objects, animated("look_at_target_z", PropertyType.FLOAT, Interp.LINEAR, null).section("orientation"));
         return objects;
     }
 
