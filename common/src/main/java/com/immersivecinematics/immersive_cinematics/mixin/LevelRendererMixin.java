@@ -56,7 +56,7 @@ public class LevelRendererMixin {
         }
     }
 
-    // ===== 视角作用域：主视角在 renderLevel HEAD/RETURN；lane 自己的 renderLevel 由 LaneRenderer 包 =====
+    // 主视角只在这里选择视角键；Iris 在自己的 beginLevelRendering 绑定实际 pipeline。
 
     @Inject(method = "renderLevel", at = @At("HEAD"))
     private void immersivecinematics_viewHead(CallbackInfo ci) {

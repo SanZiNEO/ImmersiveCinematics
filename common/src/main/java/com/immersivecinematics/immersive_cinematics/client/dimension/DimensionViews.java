@@ -1,10 +1,12 @@
 package com.immersivecinematics.immersive_cinematics.client.dimension;
 
 import com.immersivecinematics.immersive_cinematics.Config;
+import com.immersivecinematics.immersive_cinematics.client.lane.LaneCullBridge;
 import com.immersivecinematics.immersive_cinematics.client.lane.LaneCullSlots;
 import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 import com.immersivecinematics.immersive_cinematics.util.FatalErrors;
 import com.mojang.logging.LogUtils;
+import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -33,7 +35,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 解析口径（{@link #acquire}）：
  * <ul>
  *   <li>维度为空 / 等于玩家当前维度 → {@link #MAIN}（不分配、不切换，主画面口径与原来逐位相同）；</li>
- *   <li>非法 id / 未连接 / 缺少维度类型 / FABULOUS（{@code Minecraft.useShaderTransparency()}）→ {@code null}，
+ *   <li>非法 id / 未连接 / 缺少维度类型 / FABULOUS / 未隔离的 Sodium 系渲染器 → {@code null}，
  *       该 lane 本帧不上屏；同一维度 5s 内只告警一次（失败逐帧复现，不限频会刷屏）；</li>
  *   <li>其余 → 目标视图（首次创建：独立 {@link RenderBuffers} + {@link LevelRenderer} + {@link ClientLevel}
  *       + {@link LightTexture}，创建后立即把被 {@code setLevel} 改写的共享渲染分发器还原到玩家当前世界）。</li>
@@ -178,12 +180,16 @@ public final class DimensionViews {
         if (retryAt != null && now < retryAt) {
             return null;
         }
+        if (mc.options.graphicsMode().get() == GraphicsStatus.FABULOUS || Minecraft.useShaderTransparency()) {
+            return fail(dimension, "FABULOUS 画质 / 光影后处理链下不支持独立维度视图");
+        }
+        // Both loader plugins skip LaneCullStateMixin for Sodium, Rubidium and Embeddium.
+        if (!(mc.levelRenderer instanceof LaneCullBridge)) {
+            return fail(dimension, "区块渲染器（Sodium / Rubidium / Embeddium）未隔离，不支持独立维度视图");
+        }
         DimensionView existing = VIEWS.get(dimension);
         if (existing != null) {
             return existing;
-        }
-        if (Minecraft.useShaderTransparency()) {
-            return fail(dimension, "FABULOUS 画质 / 光影后处理链下不支持独立维度视图");
         }
         ClientPacketListener connection = mc.getConnection();
         if (connection == null) {

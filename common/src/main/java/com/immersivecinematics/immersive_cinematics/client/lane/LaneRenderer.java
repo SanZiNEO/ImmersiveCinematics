@@ -30,7 +30,6 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 import org.slf4j.Logger;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -45,9 +44,8 @@ import java.util.Map;
  * alpha 契约：lane 级调色只动 RGB、alpha 逐位直通（定义点见 {@code ic_color_adjust.fsh}）。
  * 参数为空 / 恒等 / 着色器不可用时不跑调色，交合成的仍是 lane FBO——默认零差异。
  * 状态：lane 块入口保存、出口还原全局投影 + VertexSorting、逆视图旋转矩阵、mainRenderTarget 与绑定 / 视口。
- * 性能：共用一张离屏缓冲（按主画面尺寸创建 / 跟随窗口重建），显存不随 lane 数增长，成本 ≈ 每 lane 一遍世界渲染。
- * 兼容：不按第三方渲染模组的存在性分支，原版与优化模组环境都照常渲染；
- * 只有本 lane 渲染本身失败时才按 {@code written = false} 跳过（合成层守门）。
+ * 普通 lane 共用一张离屏缓冲；光影包的跨帧历史由 {@link ViewScope} 按 pipeline / 视角持有。
+ * 跨维度视图兼容性由 {@link DimensionViews} 判定；不支持或渲染失败时按 {@code written = false} 跳过。
  * 状态所有权：雾 / 深度 / 混合状态由 {@code renderLevel} 自身收敛，视锥每帧重建——这些不需要额外还原。
  * 跨维度：lane 的片段 {@code dimension} 非空且不是玩家当前维度时，该 lane 的 pass 内临时把全局
  * {@code Minecraft.level} / {@code levelRenderer} / 两个渲染分发器指向目标视图，并把
@@ -69,22 +67,7 @@ public final class LaneRenderer {
     /** 光影模组存在性（Iris / Oculus 都提供 {@code IrisApi}）：只用于诊断，不做任何注入。 */
     private static final String IRIS_API = "net.irisshaders.iris.api.v0.IrisApi";
 
-    /**
-     * Iris {@code MixinRenderTarget} 加在 {@link RenderTarget} 上的私有 int：深度重挂版本。
-     * {@code RenderTargets.resizeIfNeeded} 只在它与 Iris 缓存不同时重挂深度纹理。
-     */
-    private static final String IRIS_DEPTH_VERSION_FIELD = "iris$depthBufferVersion";
-
     private static final Logger LOGGER = LogUtils.getLogger();
-
-    /** 反射缓存的字段；{@code null} = 无光影 / 字段不存在 / 反射失败（之后每次静默跳过）。只解析一次。 */
-    private static Field irisDepthVersionField;
-    /** 字段是否已尝试解析（无论成败都只尝试一次）。 */
-    private static boolean irisDepthVersionResolved;
-    /** 首次成功递增时打一行 INFO（只一次，不按 lane 刷屏）。 */
-    private static boolean irisDepthVersionBumpLogged;
-    /** 深度重挂降级是否已记录（首次 INFO；失败可能逐帧复现，之后静默不刷屏）。 */
-    private static boolean irisDepthVersionDegradeLogged;
 
     /**
      * lane 内容开关。默认全关（{@link #WORLD_ONLY}）——副画面只要世界地形；
@@ -243,12 +226,6 @@ public final class LaneRenderer {
      */
     private static LaneCullBridge activeCullBridge;
 
-    /**
-     * 是否正处在逐 lane 渲染循环内（第一条 lane 的 {@code ViewScope.enter} 之前置位、循环结束复位）。
-     * {@code ViewScope.enter} 据此跳过光影 pipeline 刷新：刷新会清空视角栈，把本帧已配对的 lane 作用域打散。
-     */
-    private static boolean laneLoopActive;
-
     private LaneRenderer() {
     }
 
@@ -396,8 +373,6 @@ public final class LaneRenderer {
             mc.gameRenderer.setRenderHand(false);
 
             Sink laneSink = this.sink;
-            // lane 循环内不刷新光影 pipeline（ViewScope.enter 据此跳过 ShaderCompat.refresh）
-            laneLoopActive = true;
             for (int i = 0; i < lanes.size(); i++) {
                 Lane lane = lanes.get(i);
                 if (lane.state == null) {
@@ -411,31 +386,24 @@ public final class LaneRenderer {
                 currentCaptureId = captureId;
                 // 诊断口径 = 玩家当前有效视距（lane 无独立视距覆盖）
                 int diagnosticDistance = mc.options.getEffectiveRenderDistance();
-                // 视角作用域键：目标视图带 @维度 后缀，同名相机的不同维度不互相覆盖历史快照
-                String viewKey = lane.viewKey != null ? lane.viewKey : captureId;
-                ViewScope.enter(viewKey);
+                // disabled 时 beginLane 返回 0、零分配 / 零 nanoTime
+                long laneStart = LaneDiagnostics.beginLane(i, captureId, diagnosticDistance, fbo);
+                LaneOutput output;
                 try {
-                    // disabled 时 beginLane 返回 0、零分配 / 零 nanoTime
-                    long laneStart = LaneDiagnostics.beginLane(i, captureId, diagnosticDistance, fbo);
-                    LaneOutput output;
+                    output = renderLane(mc, lane, captureId, fbo, main, partialTick, nanoTime);
+                } catch (Throwable t) {
+                    LaneDiagnostics.endLane(i, laneStart, false);
+                    throw t;
+                }
+                LaneDiagnostics.endLane(i, laneStart, output.written());
+                if (laneSink != null) {
+                    // 失败（written=false）：合成层守门跳过该 lane，主画面保持基画面
+                    long compositeStart = LaneDiagnostics.beginComposite(i);
                     try {
-                        output = renderLane(mc, lane, captureId, fbo, main, partialTick, nanoTime);
-                    } catch (Throwable t) {
-                        LaneDiagnostics.endLane(i, laneStart, false);
-                        throw t;
+                        laneSink.laneRendered(i, output.target(), output.written());
+                    } finally {
+                        LaneDiagnostics.endComposite(i, compositeStart);
                     }
-                    LaneDiagnostics.endLane(i, laneStart, output.written());
-                    if (laneSink != null) {
-                        // 失败（written=false）：合成层守门跳过该 lane，主画面保持基画面
-                        long compositeStart = LaneDiagnostics.beginComposite(i);
-                        try {
-                            laneSink.laneRendered(i, output.target(), output.written());
-                        } finally {
-                            LaneDiagnostics.endComposite(i, compositeStart);
-                        }
-                    }
-                } finally {
-                    ViewScope.exit(viewKey);
                 }
             }
         } catch (Exception e) {
@@ -444,7 +412,6 @@ public final class LaneRenderer {
                     "lane 渲染循环异常（lane=" + currentLane + ", capture=" + currentCaptureId
                             + ", lanes=" + lanes.size() + "）：本帧停止后续 lane，主画面保持基画面", e);
         } finally {
-            laneLoopActive = false;
             activeContent = null;
             activeLaneCamera = null;
             activeLaneCaptureId = null;
@@ -464,6 +431,7 @@ public final class LaneRenderer {
                 activeCullBridge = null;
                 cullBridge.ic$popAllLaneCullStates();
             }
+            ViewScope.restoreMain(ShaderCompat.activePipeline());
         }
     }
 
@@ -598,8 +566,15 @@ public final class LaneRenderer {
         // renderLevel 的参数只覆盖天气 / 粒子；目标 lightmap 必须临时换进字段，finally 无条件按标志还原。
         LightTexture previousLightTexture = null;
         boolean lightTextureSwapped = false;
+        boolean rendered = false;
         try {
-            fbo.bindWrite(true);   // 绑定 FBO + 视口 = FBO 全尺寸
+            if (ViewScope.enterLane(lane.viewKey, renderer, mc)) {
+                // Iris's bindWrite listener still points to the previous dimension until renderLevel prepares this one.
+                GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo.frameBufferId);
+                RenderSystem.viewport(0, 0, fbo.viewWidth, fbo.viewHeight);
+            } else {
+                fbo.bindWrite(true);
+            }
             // FBO 不完整（附件丢失 / 重建失败 / 尺寸非法）→ 驱动会丢掉绘制、留下未写内容：连画都不画，直接判失败。
             if (GlStateManager.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE) {
                 reportLaneFailure(captureId, "lane FBO 不完整（GL_FRAMEBUFFER_COMPLETE 校验未过）", null);
@@ -658,10 +633,6 @@ public final class LaneRenderer {
             Vec3 cameraPos = camera.getPosition();
             renderer.prepareCullFrustum(poseStack, cameraPos, cullProjection);
 
-            // Iris 深度重挂键是版本号而非纹理 id：版本与 Iris 缓存同值（通常都是 0）时不重挂，
-            // depthtex0/1/2 / gdepthtex / centerDepthSampler 会继续采样非 lane pass 的深度——递增一次强制重挂。
-            bumpIrisDepthBufferVersion(fbo, main);
-
             // 该 lane 自己的视锥 + 相机姿态 → 原版 8 格膨胀剔除 3~5 步收敛，不需要自建剔除方案。
             // 目标视图用自己的渲染器 / 光照贴图 / 世界；主画面仍是原来的 mc.levelRenderer 口径。
             renderer.renderLevel(poseStack, partialTick, nanoTime, false, camera, gameRenderer,
@@ -671,41 +642,41 @@ public final class LaneRenderer {
             renderer.doEntityOutline();
             // 描边后必须还原全局投影：doEntityOutline → blitToScreen 会把它改成正交矩阵（与进入前那次成对）。
             RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
+            // Don't replace good history with textures from a failed draw.
+            if (drainGlErrors()) {
+                reportLaneFailure(captureId, "lane 渲染产生 GL 错误（绘制可能被驱动丢弃，画面不可信）", null);
+                return new LaneOutput(fbo, false);
+            }
+            rendered = true;
         } catch (RuntimeException e) {
+            FatalErrors.rethrowIfFatal(e);
             // 渲染中途抛异常 = 本 lane 的画面未写 / 半写：判失败（合成层跳过），别把半截画面铺上屏
             reportLaneFailure(captureId, "lane 渲染异常（画面未写 / 半写）", e);
             return new LaneOutput(fbo, false);
         } finally {
-            // 先还原 lightmap 字段：即使后续 level / 分发器还原抛异常，也不会把目标 lightmap 留给主画面。
-            if (lightTextureSwapped) {
-                gameRendererAccessor.ic$setLightTexture(previousLightTexture);
-            }
-            if (cullBridge != null) {
-                cullBridge.ic$popLaneCullState();
-                if (activeCullBridge == cullBridge) {
+            try {
+                ViewScope.exitLane(rendered);
+            } finally {
+                if (lightTextureSwapped) {
+                    gameRendererAccessor.ic$setLightTexture(previousLightTexture);
+                }
+                if (crossDimension) {
+                    mc.level = prevLevel;
+                    ((MinecraftAccessor) mc).ic$setLevelRenderer(prevRenderer);
+                    mc.getEntityRenderDispatcher().setLevel(prevLevel);
+                    mc.getBlockEntityRenderDispatcher().setLevel(prevLevel);
+                }
+                activeContent = null;
+                activeLaneCamera = null;
+                activeLaneCaptureId = null;
+                activeLaneIndex = -1;
+                activeLaneState = null;
+                ((MinecraftAccessor) mc).ic$setMainRenderTarget(main);
+                if (cullBridge != null) {
+                    cullBridge.ic$popLaneCullState();
                     activeCullBridge = null;
                 }
             }
-            if (crossDimension) {
-                // 还原全局 level / levelRenderer / 两个分发器（先于 active* 复位：后续逻辑按主世界口径）。
-                // mainRenderTarget 不在这里还原——外层 finally 统一回绑。
-                mc.level = prevLevel;
-                ((MinecraftAccessor) mc).ic$setLevelRenderer(prevRenderer);
-                mc.getEntityRenderDispatcher().setLevel(prevLevel);
-                mc.getBlockEntityRenderDispatcher().setLevel(prevLevel);
-            }
-            activeContent = null;
-            activeLaneCamera = null;
-            activeLaneCaptureId = null;
-            activeLaneIndex = -1;
-            activeLaneState = null;
-            ((MinecraftAccessor) mc).ic$setMainRenderTarget(main);
-        }
-
-        // 全程无 GL 错误 = 画面确实被这次渲染写满（绘制报错时驱动会丢掉绘制，缓冲内容不可信）；只查状态，不读回。
-        if (drainGlErrors()) {
-            reportLaneFailure(captureId, "lane 渲染产生 GL 错误（绘制可能被驱动丢弃，画面不可信）", null);
-            return new LaneOutput(fbo, false);
         }
 
         // 调试捕获（每相机 raw）：lane 渲染完成、调色之前读回原始 RGBA（ICINEMATICS_CAPTURE 门控，
@@ -813,64 +784,6 @@ public final class LaneRenderer {
         }
     }
 
-    /**
-     * 把 lane FBO 的 Iris 深度重挂版本 +1，迫使该 lane pass 的 {@code RenderTargets.resizeIfNeeded}
-     * 把 {@code depthtex0/1/2}、{@code gdepthtex}、{@code centerDepthSampler} 重挂到 lane 自己的深度纹理。
-     * 回主画面无需手动恢复：Iris 缓存停在本 lane 版本上，下一次主 pass 的 resizeIfNeeded 因版本不同自动重挂。
-     * 无光影 / 字段不存在 / 反射失败：降级为原行为（渲染本身不受影响），首次记一条 INFO。
-     */
-    private static void bumpIrisDepthBufferVersion(RenderTarget laneTarget, RenderTarget mainTarget) {
-        Field field = irisDepthVersionField();
-        if (field == null) {
-            return;
-        }
-        try {
-            int laneVersion = field.getInt(laneTarget);
-            int mainVersion = mainTarget != null ? field.getInt(mainTarget) : Integer.MIN_VALUE;
-            int next = laneVersion + 1;
-            // 第一帧第一条 lane：lane FBO 初始 0，+1 可能正好等于主 FBO 版本（Iris 缓存），
-            // resizeIfNeeded 会判定“没变化”而不重挂。跳过主版本，保证第一次也真正重挂。
-            if (next == mainVersion) {
-                next++;
-            }
-            field.setInt(laneTarget, next);
-            if (!irisDepthVersionBumpLogged) {
-                irisDepthVersionBumpLogged = true;
-                LOGGER.info("[lane] Iris 深度重挂已接管：lane pass 内 depthtex0/1/2 / gdepthtex / "
-                        + "centerDepthSampler 采样 lane FBO 自己的深度（{}）", IRIS_DEPTH_VERSION_FIELD);
-            }
-        } catch (Exception e) {
-            // 字段语义变化 / 访问被拒：降级为原行为（屏幕空间效果仍采样非 lane pass 的深度），渲染本身不受影响
-            reportIrisDepthDegrade("递增 " + IRIS_DEPTH_VERSION_FIELD + " 失败", e);
-        }
-    }
-
-    /** 首次记一条「Iris 深度重挂未接管，降级为原行为」；之后静默（失败逐帧复现，不刷屏）。 */
-    private static void reportIrisDepthDegrade(String where, Throwable t) {
-        if (irisDepthVersionDegradeLogged) return;
-        irisDepthVersionDegradeLogged = true;
-        LOGGER.info("[lane] Iris 深度重挂未接管（{}），降级为原行为：lane pass 内 depthtex0/1/2 / gdepthtex / "
-                + "centerDepthSampler 继续采样非 lane pass 的深度，渲染本身不受影响", where, t);
-    }
-
-    /** 反射解析一次 {@code iris$depthBufferVersion}；无光影或失败时返回 {@code null}（之后不再尝试）。 */
-    private static Field irisDepthVersionField() {
-        if (!irisDepthVersionResolved) {
-            irisDepthVersionResolved = true;
-            if (isShaderModPresent()) {
-                try {
-                    Field field = RenderTarget.class.getDeclaredField(IRIS_DEPTH_VERSION_FIELD);
-                    field.setAccessible(true);
-                    irisDepthVersionField = field;
-                } catch (Exception e) {
-                    // 字段不存在 / 无反射权限：保持 null，之后不再尝试（降级为原行为，首次记一条 INFO）
-                    reportIrisDepthDegrade("解析 " + IRIS_DEPTH_VERSION_FIELD + " 失败", e);
-                }
-            }
-        }
-        return irisDepthVersionField;
-    }
-
     // ===== Mixin 接入点 =====
 
     /** {@code Camera} 实例 → 其 lane 槽位；不是 lane 相机则 {@code null}。 */
@@ -954,14 +867,6 @@ public final class LaneRenderer {
     /** 是否正在某个 lane 的 pass 内（lane 自包含分流 + 内容开关判定用）。 */
     public static boolean isRenderingLane() {
         return activeContent != null;
-    }
-
-    /**
-     * 是否正处在逐 lane 渲染循环内：{@code ViewScope.enter} 据此跳过光影 pipeline 刷新
-     * （刷新会清空视角栈，把本帧已配对的 lane 作用域打散）。
-     */
-    public static boolean isLaneLoopActive() {
-        return laneLoopActive;
     }
 
     /**

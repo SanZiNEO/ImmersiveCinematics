@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 只读注册：捕获 Iris {@code CameraPositionTracker} 实例，供每视角状态保存/恢复。
+ * 只在 pipeline 工厂作用域内登记 CameraPositionTracker，不覆盖其他 pipeline 的 tracker。
  */
 @Mixin(value = CameraUniforms.CameraPositionTracker.class, remap = false)
 public class IrisCameraTrackerCaptureMixin {

@@ -1,345 +1,329 @@
 package com.immersivecinematics.immersive_cinematics.client.lane;
 
+import com.immersivecinematics.immersive_cinematics.Config;
+import com.immersivecinematics.immersive_cinematics.util.FatalErrors;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.logging.LogUtils;
+import org.joml.Vector3d;
+import org.joml.Vector4f;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
 import org.slf4j.Logger;
 
-import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Enumeration;
-import java.util.LinkedHashSet;
-import java.util.Locale;
+import java.lang.reflect.Modifier;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Stream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
+import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Iris / Oculus 兼容适配层：只通过公开 API 与反射访问，不在编译期依赖任何光影模组。
- *
- * 能力探测项：pipeline 取 {@code Iris.getPipelineManager().getPipelineNullable()}（Iris/Oculus 公开入口）；
- * renderTargets / shadowRenderTargets 取 pipeline 字段；历史目标扫光影包的 composite / deferred / begin /
- * prepare 的 fragment source，匹配 {@code texture*(colortexN, texcoordPast|prvCoord|previous*)} 这类上一帧
- * 采样调用：只有真正被当作历史的 colortex 才会被隔离，不会误伤主颜色或 gbuffer；不硬编码 colortex 编号。
- *
- * 类名候选同时覆盖新包名（{@code net.irisshaders.iris}）与旧包名（{@code net.coderbot.iris}）；字段 / 方法 /
- * 类缺失一律返回 null 或空，由调用方静默降级：探测不到就不隔离，并在 {@link #refresh()} 的 INFO 行说明。
- *
- * pipeline 变化（切换光影包 / 关闭光影）时 {@link #refresh()} 重置每视角历史快照与 previous/tracker 状态；
- * Iris 只清理自己的 pipeline，不会清理本类缓存。
- */
+/** Optional Iris/Oculus state, keyed by the actual pipeline instance returned by the loader. */
 public final class ShaderCompat {
 
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Map<Object, PipelineState> PIPELINES = new IdentityHashMap<>();
+    private static final Class<?> IRIS = irisClass("Iris");
+    private static final Class<?> CAPTURED_RENDERING_STATE = irisClass("uniforms.CapturedRenderingState");
+    private static final Vector4f BLACK = new Vector4f();
+    static final Vector4f WHITE = new Vector4f(1.0F);
 
-    private static final String[] IRIS_CLASSES = {
-            "net.irisshaders.iris.Iris",
-            "net.coderbot.iris.Iris"
+    private static final ClassValue<Members> MEMBERS = new ClassValue<>() {
+        @Override
+        protected Members computeValue(Class<?> type) {
+            return new Members(type);
+        }
     };
-
-    /** 只匹配“用上一帧坐标采样 colortex”的语句，不匹配 texelFetch 的当前帧邻域。 */
-    private static final Pattern HISTORY_SAMPLE = Pattern.compile(
-            "texture\\w*\\s*\\(\\s*colortex(\\d+)\\s*,\\s*(?:texcoordPast|prvCoord|previous\\w*)",
-            Pattern.CASE_INSENSITIVE);
-
-    private static Object pipeline;
-    private static Object renderTargets;
-    private static Object shadowTargets;
-    private static int[] historyTargets = new int[0];
 
     private ShaderCompat() {
     }
 
-    /**
-     * 刷新 pipeline 缓存；pipeline 未变化时零反射开销。
-     *
-     * @return true = pipeline 发生变化（含光影关闭/开启），调用方应清空视角栈
-     */
-    public static boolean refresh() {
-        Object current = currentPipeline();
-        if (current == pipeline) {
-            return false;
-        }
-        boolean first = pipeline == null && current != null;
-        pipeline = current;
-        renderTargets = field(current, "renderTargets");
-        shadowTargets = field(current, "shadowRenderTargets");
-        historyTargets = discoverHistoryTargets();
-        if (first) {
-            ViewStateCapture.onPipelineReady();
-        } else {
-            ViewStateCapture.onPipelineChanged();
-        }
-        // 旧快照属于旧 pipeline；切换光影后不能把旧历史 blit 回新 live。
-        ColorHistoryCapture.reset();
-        LOGGER.info("[shader-compat] pipeline={} historyTargets={} shadowTargets={} first={}",
-                current == null ? "none" : current.getClass().getSimpleName(),
-                java.util.Arrays.toString(historyTargets), shadowTargets != null, first);
-        return true;
+    static boolean isPresent() {
+        return IRIS != null;
     }
 
-    /** 光影历史目标；空数组 = 探测不到，不隔离。 */
-    public static int[] historyTargets() {
-        return historyTargets;
+    static Object manager() {
+        return invokeStatic(IRIS, "getPipelineManager");
     }
 
-    public static Object shadowTargets() {
-        return shadowTargets;
+    static PipelineState activePipeline() {
+        return PIPELINES.get(invoke(manager(), "getPipelineNullable"));
     }
 
-    public static Object target(int index) {
-        return invoke(renderTargets, "get", new Class<?>[]{int.class}, index);
+    static PipelineState state(Object pipeline) {
+        return PIPELINES.get(pipeline);
     }
 
-    public static int width(Object target) {
-        return intValue(invoke(target, "getWidth", new Class<?>[]{}));
-    }
-
-    public static int height(Object target) {
-        return intValue(invoke(target, "getHeight", new Class<?>[]{}));
-    }
-
-    public static int format(Object target) {
-        Object format = invoke(target, "getInternalFormat", new Class<?>[]{});
-        return intValue(invoke(format, "getGlFormat", new Class<?>[]{}));
-    }
-
-    public static int mainTexture(Object target) {
-        return intValue(invoke(target, "getMainTexture", new Class<?>[]{}));
-    }
-
-    public static int altTexture(Object target) {
-        return intValue(invoke(target, "getAltTexture", new Class<?>[]{}));
-    }
-
-    private static Object currentPipeline() {
-        for (String className : IRIS_CLASSES) {
-            Class<?> iris = classOrNull(className);
-            if (iris == null) {
-                continue;
-            }
-            Object manager = invokeStatic(iris, "getPipelineManager", new Class<?>[]{});
-            Object current = invoke(manager, "getPipelineNullable", new Class<?>[]{});
-            if (current == null) {
-                Object optional = invoke(manager, "getPipeline", new Class<?>[]{});
-                if (optional instanceof Optional<?> value) {
-                    current = value.orElse(null);
-                }
-            }
-            return current;
-        }
-        return null;
-    }
-
-    private static int[] discoverHistoryTargets() {
-        Set<Integer> targets = new LinkedHashSet<>();
-        Object pack = field(pipeline, "pack");
-        Object programSet = field(pack, "base");
-        scanPrograms(targets, programSet);
-        if (targets.isEmpty()) {
-            scanPack(targets);
-        }
-        return targets.stream().mapToInt(Integer::intValue).toArray();
-    }
-
-    private static void scanPrograms(Set<Integer> targets, Object programSet) {
-        if (programSet == null) {
-            return;
-        }
-        for (String getter : new String[]{"getComposite", "getDeferred", "getBegin", "getPrepare"}) {
-            scanArray(targets, invoke(programSet, getter, new Class<?>[]{}));
-        }
-        Object finalSource = invoke(programSet, "getCompositeFinal", new Class<?>[]{});
-        if (finalSource instanceof Optional<?> optional) {
-            scanSource(targets, optional.orElse(null));
-        }
-    }
-
-    private static void scanArray(Set<Integer> targets, Object value) {
-        if (value instanceof Object[] array) {
-            for (Object source : array) {
-                scanSource(targets, source);
+    static void registerPipeline(Object pipeline, ViewStateCapture.Uniforms uniforms) {
+        Object renderTargets = field(pipeline, "renderTargets");
+        if (renderTargets != null) {
+            PipelineState state = new PipelineState(pipeline, renderTargets, uniforms);
+            PIPELINES.put(pipeline, state);
+            if (Config.debugLogging) {
+                LOGGER.info("[shader-compat] created pipeline={} colortex={} shadowcolor={} centerDepth={}",
+                        System.identityHashCode(pipeline), state.colors.size(), state.shadows.size(), state.centerDepth != null);
             }
         }
     }
 
-    private static void scanSource(Set<Integer> targets, Object source) {
-        if (source == null) {
-            return;
-        }
-        Object fragment = invoke(source, "getFragmentSource", new Class<?>[]{});
-        if (!(fragment instanceof Optional<?> optional) || !(optional.orElse(null) instanceof String text)) {
-            return;
-        }
-        Matcher matcher = HISTORY_SAMPLE.matcher(text);
-        while (matcher.find()) {
-            try {
-                targets.add(Integer.parseInt(matcher.group(1)));
-            } catch (NumberFormatException ignored) {
-                // malformed match; skip
+    public static void destroyPipeline(Object pipeline) {
+        PipelineState state = PIPELINES.remove(pipeline);
+        if (state != null) {
+            state.history.close();
+            if (PIPELINES.isEmpty()) {
+                ColorHistoryCapture.deleteFramebuffers();
             }
         }
     }
 
-    /** 包内源码兜底：ProgramSource 可能保留 #include 原文，直接扫当前光影包目录/zip。 */
-    private static void scanPack(Set<Integer> targets) {
-        Class<?> iris = classOrNull(IRIS_CLASSES[0]);
-        if (iris == null) {
-            iris = classOrNull(IRIS_CLASSES[1]);
+    static void releaseView(String view) {
+        for (PipelineState state : PIPELINES.values()) {
+            state.uniforms.release(view);
+            state.history.release(view);
         }
-        if (iris == null) {
-            return;
+    }
+
+    static final class PipelineState {
+        final Targets colors;
+        final Targets shadows;
+        final Buffer centerDepth;
+        final boolean earlyShadowCompute;
+        final boolean shadowClearsEachPass;
+        final ViewStateCapture.Uniforms uniforms;
+        final ColorHistoryCapture history = new ColorHistoryCapture();
+        String residentView;
+        IrisLaneState.Settings settings;
+
+        PipelineState(Object pipeline, Object renderTargets, ViewStateCapture.Uniforms uniforms) {
+            Object shadowTargets = field(pipeline, "shadowRenderTargets");
+            colors = new Targets(renderTargets, field(renderTargets, "targetSettingsMap"), false);
+            Object shadowDirectives = field(pipeline, "shadowDirectives");
+            shadows = new Targets(shadowTargets, invoke(shadowDirectives, "getColorSamplingSettings"), true);
+            Object shadowEnabled = invoke(shadowDirectives, "isShadowEnabled");
+            shadowClearsEachPass = !(shadowEnabled instanceof Enum<?> value && value.name().equals("FALSE"));
+            earlyShadowCompute = shadowClearsEachPass && hasPrograms(field(pipeline, "shadowComputes"));
+            int depth = intValue(field(field(pipeline, "centerDepthSampler"), "altTexture"));
+            centerDepth = depth > 0 ? new Buffer(null, depth, 0,
+                    new Format(GL30.GL_R32F, GL11.GL_RED, GL11.GL_FLOAT), false,
+                    new Vector4f(Float.NaN, 0.0F, 0.0F, 0.0F), false) : null;
+            this.uniforms = uniforms;
         }
-        Object directory = staticField(iris, "shaderpacksDirectory");
-        Object packName = staticField(iris, "currentPackName");
-        if (!(directory instanceof Path base) || !(packName instanceof String name)) {
-            return;
-        }
-        Path pack = base.resolve(name);
-        try {
-            if (Files.isDirectory(pack)) {
-                try (Stream<Path> files = Files.walk(pack)) {
-                    files.filter(Files::isRegularFile).forEach(path -> scanFile(targets, path));
-                }
-            } else if (Files.isRegularFile(pack)) {
-                try (ZipFile zip = new ZipFile(pack.toFile())) {
-                    Enumeration<? extends ZipEntry> entries = zip.entries();
-                    while (entries.hasMoreElements()) {
-                        ZipEntry entry = entries.nextElement();
-                        if (entry.isDirectory() || !isShader(entry.getName())) {
-                            continue;
-                        }
-                        try (InputStream input = zip.getInputStream(entry)) {
-                            scanText(targets, new String(input.readAllBytes(), StandardCharsets.UTF_8));
-                        }
+
+        private static boolean hasPrograms(Object programs) {
+            if (programs instanceof Object[] array) {
+                for (Object program : array) {
+                    if (program != null) {
+                        return true;
                     }
                 }
             }
-        } catch (Throwable t) {
-            LOGGER.info("[shader-compat] pack scan failed: {}", t.toString());
+            return false;
         }
     }
 
-    private static void scanFile(Set<Integer> targets, Path path) {
-        if (!isShader(path.toString())) {
-            return;
-        }
-        try {
-            scanText(targets, Files.readString(path));
-        } catch (Throwable ignored) {
-            // unreadable file; skip
-        }
-    }
+    /** Iris allocates targets lazily and resizes them in place. Keep the array, never create a target to inspect it. */
+    static final class Targets {
+        private final Object owner;
+        private final Object[] live;
+        private final Buffer[] buffers;
+        private final Map<?, ?> declarations;
+        private final boolean shadow;
 
-    private static void scanText(Set<Integer> targets, String text) {
-        Matcher matcher = HISTORY_SAMPLE.matcher(text);
-        while (matcher.find()) {
-            try {
-                targets.add(Integer.parseInt(matcher.group(1)));
-            } catch (NumberFormatException ignored) {
-                // malformed match; skip
+        Targets(Object owner, Object declarations, boolean shadow) {
+            this.owner = owner;
+            live = field(owner, "targets") instanceof Object[] targets ? targets : null;
+            buffers = new Buffer[live == null ? 0 : live.length];
+            this.declarations = declarations instanceof Map<?, ?> map ? map : Map.of();
+            this.shadow = shadow;
+        }
+
+        int size() {
+            return buffers.length;
+        }
+
+        boolean fullClearRequired() {
+            return Boolean.TRUE.equals(invoke(owner, "isFullClearRequired"));
+        }
+
+        boolean willResize(int width, int height) {
+            return owner != null && (intValue(field(owner, "cachedWidth")) != width
+                    || intValue(field(owner, "cachedHeight")) != height);
+        }
+
+        void ensureDepthAttachment(RenderTarget target) {
+            // Iris compares versions, not texture IDs. Main and offscreen FBOs have independent versions.
+            if (owner != null && field(owner, "currentDepthTexture") instanceof Integer id
+                    && id != target.getDepthTextureId() && invoke(target, "iris$getDepthBufferVersion") instanceof Integer version
+                    && version.equals(field(owner, "cachedDepthBufferVersion"))) {
+                write(member(owner.getClass(), "cachedDepthBufferVersion"), owner, version ^ 1);
             }
         }
-    }
 
-    private static boolean isShader(String name) {
-        String lower = name.toLowerCase(Locale.ROOT);
-        return lower.endsWith(".fsh") || lower.endsWith(".glsl");
-    }
-
-    private static Object staticField(Class<?> owner, String name) {
-        try {
-            Field field = owner.getDeclaredField(name);
-            field.setAccessible(true);
-            return field.get(null);
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    private static Class<?> classOrNull(String name) {
-        try {
-            return Class.forName(name);
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    private static Object invokeStatic(Class<?> owner, String name, Class<?>[] types, Object... args) {
-        if (owner == null) {
-            return null;
-        }
-        try {
-            Method method = owner.getDeclaredMethod(name, types);
-            method.setAccessible(true);
-            return method.invoke(null, args);
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    static Object invoke(Object owner, String name, Class<?>[] types, Object... args) {
-        if (owner == null) {
-            return null;
-        }
-        for (Class<?> type = owner.getClass(); type != null; type = type.getSuperclass()) {
-            try {
-                Method method = type.getDeclaredMethod(name, types);
-                method.setAccessible(true);
-                return method.invoke(owner, args);
-            } catch (NoSuchMethodException ignored) {
-                // continue
-            } catch (Throwable t) {
+        Buffer get(int index) {
+            Object target = live[index];
+            Buffer cached = buffers[index];
+            if (target == null || (cached != null && cached.target == target)) {
+                return target == null ? null : cached;
+            }
+            Object internalFormat = invoke(target, "getInternalFormat");
+            int internal = intValue(invoke(internalFormat, "getGlFormat"));
+            int external = intValue(invoke(invoke(internalFormat, "getPixelFormat"), "getGlFormat"));
+            int main = intValue(invoke(target, "getMainTexture"));
+            int alt = intValue(invoke(target, "getAltTexture"));
+            if (internal == 0 || external == 0 || main <= 0 || alt <= 0) {
                 return null;
+            }
+            String formatName = internalFormat instanceof Enum<?> value ? value.name() : "";
+            int type = formatName.endsWith("UI") ? GL11.GL_UNSIGNED_INT
+                    : formatName.endsWith("I") ? GL11.GL_INT : GL11.GL_FLOAT;
+            Object settings = declarations.get(index);
+            boolean clears;
+            boolean mipmaps = false;
+            Vector4f clear;
+            if (shadow) {
+                clears = ShadowColorClear.clears(owner, index, settings);
+                clear = ShadowColorClear.initialColor(settings);
+                mipmaps = Boolean.TRUE.equals(invoke(settings, "getMipmap")) && type == GL11.GL_FLOAT;
+            } else {
+                clears = Boolean.TRUE.equals(invoke(settings, "shouldClear"));
+                Object custom = invoke(settings, "getClearColor");
+                Object value = custom instanceof Optional<?> optional ? optional.orElse(null) : null;
+                // null means Iris's fog-color default for colortex0.
+                clear = value instanceof Vector4f color ? color : index == 0 ? null : index == 1 ? WHITE : BLACK;
+            }
+            Buffer buffer = new Buffer(target, main, alt, new Format(internal, external, type), clears, clear, mipmaps);
+            buffers[index] = buffer;
+            return buffer;
+        }
+    }
+
+    record Buffer(Object target, int main, int alt, Format format, boolean clears, Vector4f clearColor, boolean mipmaps) {
+        int width() {
+            return target == null ? 1 : intValue(field(target, "width"));
+        }
+
+        int height() {
+            return target == null ? 1 : intValue(field(target, "height"));
+        }
+    }
+
+    record Format(int internal, int external, int type) {
+    }
+
+    static Vector4f fogClearColor() {
+        Object captured = staticField(CAPTURED_RENDERING_STATE, "INSTANCE");
+        Object fog = invoke(captured, "getFogColor");
+        return fog instanceof Vector3d color ? new Vector4f((float) color.x, (float) color.y, (float) color.z, 1.0F) : BLACK;
+    }
+
+    static Class<?> irisClass(String name) {
+        for (String prefix : new String[]{"net.irisshaders.iris.", "net.coderbot.iris."}) {
+            try {
+                return Class.forName(prefix + name, false, ShaderCompat.class.getClassLoader());
+            } catch (ClassNotFoundException | LinkageError ignored) {
+                // Optional dependency.
             }
         }
         return null;
     }
 
-    static boolean invokeVoid(Object owner, String name) {
-        if (owner == null) {
-            return false;
-        }
-        for (Class<?> type = owner.getClass(); type != null; type = type.getSuperclass()) {
-            try {
-                Method method = type.getDeclaredMethod(name);
-                method.setAccessible(true);
-                method.invoke(owner);
-                return true;
-            } catch (NoSuchMethodException ignored) {
-                // continue
-            } catch (Throwable t) {
-                return false;
-            }
-        }
-        return false;
+    static int intValue(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
     }
 
     static Object field(Object owner, String name) {
-        if (owner == null) {
+        return owner == null ? null : read(member(owner.getClass(), name), owner);
+    }
+
+    static Object staticField(Class<?> owner, String name) {
+        return read(member(owner, name), null);
+    }
+
+    static Field member(Class<?> type, String name) {
+        if (type == null) {
             return null;
         }
-        for (Class<?> type = owner.getClass(); type != null; type = type.getSuperclass()) {
+        Members members = MEMBERS.get(type);
+        return members.fields.computeIfAbsent(name, members::findField).orElse(null);
+    }
+
+    static Object read(Field field, Object owner) {
+        if (field != null && (owner != null || Modifier.isStatic(field.getModifiers()))) {
             try {
-                Field field = type.getDeclaredField(name);
-                field.setAccessible(true);
                 return field.get(owner);
-            } catch (NoSuchFieldException ignored) {
-                // continue
-            } catch (Throwable t) {
-                return null;
+            } catch (IllegalAccessException | IllegalArgumentException ignored) {
+                // Optional field.
             }
         }
         return null;
     }
 
-    private static int intValue(Object value) {
-        return value instanceof Number number ? number.intValue() : 0;
+    static void write(Field field, Object owner, Object value) {
+        if (field != null && (owner != null || Modifier.isStatic(field.getModifiers()))) {
+            try {
+                field.set(owner, value);
+            } catch (IllegalAccessException | IllegalArgumentException ignored) {
+                // Optional field.
+            }
+        }
+    }
+
+    static Object invoke(Object owner, String name) {
+        return owner == null ? null : invoke(owner.getClass(), owner, name);
+    }
+
+    static Object invokeStatic(Class<?> owner, String name) {
+        return invoke(owner, null, name);
+    }
+
+    private static Object invoke(Class<?> type, Object owner, String name) {
+        if (type == null) {
+            return null;
+        }
+        Members members = MEMBERS.get(type);
+        Method method = members.methods.computeIfAbsent(name, members::findMethod).orElse(null);
+        if (method != null && (owner != null || Modifier.isStatic(method.getModifiers()))) {
+            try {
+                return method.invoke(owner);
+            } catch (InvocationTargetException e) {
+                FatalErrors.rethrowIfFatal(e.getCause());
+            } catch (IllegalAccessException | IllegalArgumentException | LinkageError ignored) {
+                // Optional method.
+            }
+        }
+        return null;
+    }
+
+    private static final class Members {
+        final Class<?> owner;
+        final Map<String, Optional<Field>> fields = new ConcurrentHashMap<>();
+        final Map<String, Optional<Method>> methods = new ConcurrentHashMap<>();
+
+        Members(Class<?> owner) {
+            this.owner = owner;
+        }
+
+        Optional<Field> findField(String name) {
+            for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
+                try {
+                    Field field = type.getDeclaredField(name);
+                    return field.trySetAccessible() ? Optional.of(field) : Optional.empty();
+                } catch (NoSuchFieldException ignored) {
+                    // Continue through subclasses of optional classes.
+                } catch (SecurityException | LinkageError ignored) {
+                    break;
+                }
+            }
+            return Optional.empty();
+        }
+
+        Optional<Method> findMethod(String name) {
+            try {
+                return Optional.of(owner.getMethod(name));
+            } catch (NoSuchMethodException | SecurityException | LinkageError ignored) {
+                return Optional.empty();
+            }
+        }
     }
 }
