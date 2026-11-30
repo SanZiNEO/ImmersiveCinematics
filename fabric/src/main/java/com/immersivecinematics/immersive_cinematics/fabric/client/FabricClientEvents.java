@@ -7,6 +7,9 @@ import com.immersivecinematics.immersive_cinematics.client.dimension.DimensionVi
 import com.immersivecinematics.immersive_cinematics.handler.ClientEventHandler;
 import com.immersivecinematics.immersive_cinematics.overlay.ColorMaskRenderer;
 import com.immersivecinematics.immersive_cinematics.script.CubeLutLoader;
+import com.immersivecinematics.immersive_cinematics.script.schema.SchemaFileExporter;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
@@ -14,6 +17,7 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.network.chat.Component;
@@ -51,6 +55,19 @@ public final class FabricClientEvents {
             }
         });
         ClientEventHandler.registerKeyMappings(KeyBindingHelper::registerKeyBinding);
+
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            dispatcher.register(ClientCommandManager.literal("icinematics_export_schema").executes(context -> {
+                SchemaFileExporter.ExportResult result = SchemaFileExporter.export(
+                        Minecraft.getInstance().gameDirectory.toPath());
+                if (result.success()) {
+                    context.getSource().sendFeedback(Component.literal("已导出脚本 schema: " + result.outputPath()));
+                    return 1;
+                }
+                context.getSource().sendError(Component.literal("导出脚本 schema 失败: " + result.errorMessage()));
+                return 0;
+            }));
+        });
 
         ClientTickEvents.END_CLIENT_TICK.register(ClientEventHandler::onClientTick);
         // 未接管时的绘制点：Gui.render 正常执行，回调在原版 HUD 之后派发

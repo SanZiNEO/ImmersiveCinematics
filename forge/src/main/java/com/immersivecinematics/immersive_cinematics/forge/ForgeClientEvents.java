@@ -8,12 +8,16 @@ import com.immersivecinematics.immersive_cinematics.forge.hud.ForgeHudLayerRegis
 import com.immersivecinematics.immersive_cinematics.handler.ClientEventHandler;
 import com.immersivecinematics.immersive_cinematics.overlay.ColorMaskRenderer;
 import com.immersivecinematics.immersive_cinematics.script.CubeLutLoader;
+import com.immersivecinematics.immersive_cinematics.script.schema.SchemaFileExporter;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.ConfigScreenHandler;
+import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.client.event.RenderGuiEvent;
@@ -74,6 +78,20 @@ public final class ForgeClientEvents {
         private Forge() {}
 
         private static final Logger LOGGER = LoggerFactory.getLogger("ImmersiveCinematics/ScreenLayers");
+
+        @SubscribeEvent
+        public static void onRegisterClientCommands(RegisterClientCommandsEvent event) {
+            event.getDispatcher().register(Commands.literal("icinematics_export_schema").executes(context -> {
+                SchemaFileExporter.ExportResult result = SchemaFileExporter.export(
+                        Minecraft.getInstance().gameDirectory.toPath());
+                if (result.success()) {
+                    context.getSource().sendSuccess(() -> Component.literal("已导出脚本 schema: " + result.outputPath()), false);
+                    return 1;
+                }
+                context.getSource().sendFailure(Component.literal("导出脚本 schema 失败: " + result.errorMessage()));
+                return 0;
+            }));
+        }
 
         @SubscribeEvent
         public static void onClientTick(TickEvent.ClientTickEvent event) {
