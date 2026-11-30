@@ -1,4 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.script;
+
+import com.immersivecinematics.immersive_cinematics.spi.TrackTypeId;
+
 import java.util.Collections;
 import java.util.List;
 /**
@@ -24,6 +27,7 @@ public class ScriptMeta {
     private final int baseWidth;
     /** 编辑基准分辨率高（像素）：分辨率转义系数 k 的分母，脚本未声明 meta.base_resolution 时为缺省值 */
     private final int baseHeight;
+    private final CameraHandoff cameraHandoff;
 
     /** 编辑基准分辨率缺省宽（像素）：脚本未声明 {@code meta.base_resolution} 时的 W基。 */
     public static final int DEFAULT_BASE_WIDTH = 1920;
@@ -34,6 +38,14 @@ public class ScriptMeta {
                       RuntimeBehavior behavior, int priority, PlayMode playMode, String dimension,
                       List<TriggerDefinition> triggers, Integer skipVoteRatio,
                       Integer triggerPollInterval, int baseWidth, int baseHeight) {
+        this(id, name, author, description, behavior, priority, playMode, dimension, triggers,
+                skipVoteRatio, triggerPollInterval, baseWidth, baseHeight, null);
+    }
+
+    public ScriptMeta(String id, String name, String author, String description,
+                      RuntimeBehavior behavior, int priority, PlayMode playMode, String dimension,
+                      List<TriggerDefinition> triggers, Integer skipVoteRatio,
+                      Integer triggerPollInterval, int baseWidth, int baseHeight, CameraHandoff cameraHandoff) {
         this.id = id;
         this.name = name;
         this.author = author;
@@ -47,6 +59,7 @@ public class ScriptMeta {
         this.triggerPollInterval = triggerPollInterval;
         this.baseWidth = baseWidth;
         this.baseHeight = baseHeight;
+        this.cameraHandoff = cameraHandoff;
     }
 
     public String getId() { return id; }
@@ -66,6 +79,8 @@ public class ScriptMeta {
     public int getBaseWidth() { return baseWidth; }
     /** 编辑基准分辨率高（像素）：分辨率转义系数 k 的分母（缺省 {@link #DEFAULT_BASE_HEIGHT}） */
     public int getBaseHeight() { return baseHeight; }
+    /** 脚本级相机交接；null = 不进行交接。 */
+    public CameraHandoff getCameraHandoff() { return cameraHandoff; }
     public boolean isBlockKeyboard() { return behavior.blockKeyboard(); }
     public boolean isBlockMouse() { return behavior.blockMouse(); }
     public boolean isHoldAtEnd() { return behavior.holdAtEnd(); }
@@ -73,6 +88,29 @@ public class ScriptMeta {
     public boolean isMacroLoop() { return behavior.macroLoop(); }
     /** 宏观循环次数：-1 = 无限重复；正整数 N = 重复 N 圈后自然结束 */
     public int getMacroLoopCount() { return behavior.macroLoopCount(); }
+
+    /** 未声明的方向为 null；未指定 track 时只匹配唯一一条 CAMERA 轨。 */
+    public record CameraHandoff(String track, HandoffDirection enter, HandoffDirection exit) {
+        boolean matchesTrack(TrackTypeId type, String id) {
+            return TrackTypeId.CAMERA.equals(type) && (track == null || track.equals(id));
+        }
+
+        /** 返回唯一匹配的时间轴轨道下标；找不到或不唯一时为 -1。 */
+        public int resolveTrack(List<TimelineTrack> tracks) {
+            int match = -1;
+            for (int i = 0; i < tracks.size(); i++) {
+                TimelineTrack candidate = tracks.get(i);
+                if (!matchesTrack(candidate.getType(), candidate.getId())) continue;
+                if (match >= 0) return -1;
+                match = i;
+            }
+            return match;
+        }
+    }
+
+    public record HandoffDirection(boolean enabled, double duration) {
+        public boolean isActive() { return enabled && Double.isFinite(duration) && duration > 0.0; }
+    }
 
     /**
      * 跨脚本播放关系三态（{@code meta.play_mode}）：本脚本在播期间与其它脚本的关系。

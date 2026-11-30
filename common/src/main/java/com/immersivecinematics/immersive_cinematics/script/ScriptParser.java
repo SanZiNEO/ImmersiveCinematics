@@ -73,6 +73,10 @@ public class ScriptParser {
     /** timeline 允许的键（{@link TreeSet} 保证报错文案顺序稳定）。 */
     static final Set<String> TIMELINE_KEYS = timelineKeys();
 
+    private static final String CAMERA_HANDOFF_PATH = "meta.camera_handoff";
+    private static final Set<String> HANDOFF_KEYS = Set.of("track", "enter", "exit");
+    private static final Set<String> HANDOFF_DIRECTION_KEYS = Set.of("enabled", "duration");
+
     private static Set<String> metaKeys() {
         Set<String> keys = new TreeSet<>(SchemaRegistry.getMetaFields().keySet());
         keys.add("triggers");
@@ -142,6 +146,10 @@ public class ScriptParser {
         boolean hasScriptRules = rootObj.has("rules") || rootObj.has("rule_bindings");
         ScriptMeta meta = parseMeta(rootObj);
         Timeline timeline = parseTimeline(rootObj, "timeline");
+        ScriptMeta.CameraHandoff handoff = meta.getCameraHandoff();
+        if (handoff != null && handoff.resolveTrack(timeline.getTracks()) < 0) {
+            throw invalidHandoffTrack(handoff);
+        }
         List<Clip> standalone = parseStandaloneClips(rootObj);
         CinematicScript script = new CinematicScript(meta, timeline, standalone);
         // 保留原始 JSON：meta.listener 等运行期扩展字段只在 rawJson 里读取；
@@ -293,7 +301,53 @@ public class ScriptParser {
         }
 
         return new ScriptMeta(id, name, author, description, behavior, priority, playMode, dimension, triggers, skipVoteRatio,
-                triggerPollInterval, baseResolution[0], baseResolution[1]);
+                triggerPollInterval, baseResolution[0], baseResolution[1], parseCameraHandoff(metaObj.get("camera_handoff")));
+    }
+
+    /** 与静态校验器共用字段类型、缺省值与错误路径。 */
+    static ScriptMeta.CameraHandoff parseCameraHandoff(JsonElement value) throws ScriptParseException {
+        if (value == null || value.isJsonNull()) return null;
+        String p = CAMERA_HANDOFF_PATH;
+        if (!value.isJsonObject()) throw new ScriptParseException(p, "需要对象 {track?, enter?, exit?}");
+        JsonObject obj = value.getAsJsonObject();
+        rejectUnknownFields(obj, p, HANDOFF_KEYS);
+        String track = obj.has("track") ? parseTrackId(obj.get("track"), p + ".track") : null;
+        if (obj.has("track") && track == null) {
+            throw new ScriptParseException(p + ".track", "需要字符串（轨道 id）");
+        }
+        return new ScriptMeta.CameraHandoff(track,
+                parseHandoffDirection(obj.get("enter"), p + ".enter"),
+                parseHandoffDirection(obj.get("exit"), p + ".exit"));
+    }
+
+    private static ScriptMeta.HandoffDirection parseHandoffDirection(JsonElement value, String p)
+            throws ScriptParseException {
+        if (value == null) return null;
+        if (!value.isJsonObject()) throw new ScriptParseException(p, "需要对象 {enabled?, duration?}");
+        JsonObject obj = value.getAsJsonObject();
+        rejectUnknownFields(obj, p, HANDOFF_DIRECTION_KEYS);
+        JsonElement enabled = obj.get("enabled");
+        if (enabled != null && (!enabled.isJsonPrimitive() || !enabled.getAsJsonPrimitive().isBoolean())) {
+            throw new ScriptParseException(p + ".enabled", "需要布尔值");
+        }
+        JsonElement duration = obj.get("duration");
+        double seconds = 5.0;
+        if (duration != null) {
+            if (!duration.isJsonPrimitive() || !duration.getAsJsonPrimitive().isNumber()) {
+                throw new ScriptParseException(p + ".duration", "需要非负有限秒数（0 = 关闭）");
+            }
+            seconds = duration.getAsDouble();
+            if (!Double.isFinite(seconds) || seconds < 0.0) {
+                throw new ScriptParseException(p + ".duration", "需要非负有限秒数（0 = 关闭）");
+            }
+        }
+        return new ScriptMeta.HandoffDirection(enabled == null || enabled.getAsBoolean(), seconds);
+    }
+
+    static ScriptParseException invalidHandoffTrack(ScriptMeta.CameraHandoff handoff) {
+        return new ScriptParseException(CAMERA_HANDOFF_PATH + ".track", handoff.track() == null
+                ? "仅有一条 CAMERA 轨道时可省略 track"
+                : "必须匹配唯一的 CAMERA 轨道 id，实际: " + handoff.track());
     }
 
     // ========== Timeline 解析 ==========
@@ -325,6 +379,7 @@ public class ScriptParser {
     private static TimelineTrack parseTrack(JsonObject trackObj, String p) throws ScriptParseException {
         String typeStr = requireString(trackObj, p, "type");
         TrackTypeId type = parseTrackType(typeStr, p + ".type");
+        String id = parseTrackId(trackObj.get("id"), p + ".id");
         JsonArray clipsArr = requireArray(trackObj, p, "clips");
 
         List<Clip> clips = new ArrayList<>();
@@ -332,7 +387,15 @@ public class ScriptParser {
             clips.add(parseObjectClip(clipsArr.get(i).getAsJsonObject(), p + ".clips[" + i + "]", type));
         }
 
-        return new TimelineTrack(type, clips);
+        return new TimelineTrack(type, clips, id);
+    }
+
+    static String parseTrackId(JsonElement value, String p) throws ScriptParseException {
+        if (value == null || value.isJsonNull()) return null;
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            throw new ScriptParseException(p, "需要字符串（轨道 id）");
+        }
+        return value.getAsString();
     }
 
     // ========== Clip 解析（统一 schema 驱动）==========

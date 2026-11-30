@@ -34,14 +34,19 @@ public final class TransitionFrame {
     public float zoom;
 
     public void set(double px, double py, double pz, float yaw, float pitch, float roll, float fov, float zoom) {
+        setPose(px, py, pz, yaw, pitch);
+        this.roll = roll;
+        this.fov = fov;
+        this.zoom = zoom;
+    }
+
+    /** 只写位置和朝向，供脚本级交接使用。 */
+    public void setPose(double px, double py, double pz, float yaw, float pitch) {
         this.px = px;
         this.py = py;
         this.pz = pz;
         this.yaw = yaw;
         this.pitch = pitch;
-        this.roll = roll;
-        this.fov = fov;
-        this.zoom = zoom;
     }
 
     public void copyFrom(TransitionFrame other) {

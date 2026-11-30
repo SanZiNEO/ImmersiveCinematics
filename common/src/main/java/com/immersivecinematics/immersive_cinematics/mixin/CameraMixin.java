@@ -1,6 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.mixin;
 
 import com.immersivecinematics.immersive_cinematics.api.CameraState;
+import com.immersivecinematics.immersive_cinematics.camera.handoff.ExternalCameraPose;
 import com.immersivecinematics.immersive_cinematics.client.lane.LaneRenderer;
 import com.immersivecinematics.immersive_cinematics.control.CinematicController;
 import net.minecraft.client.Camera;
@@ -72,6 +73,23 @@ public abstract class CameraMixin {
         setRotation(laneState.yaw(), laneState.pitch());
 
         ci.cancel();  // 取消原版 setup，改用 lane 的位置 / 旋转
+    }
+
+    @Inject(method = "setup", at = @At("TAIL"))
+    private void captureExternalPose(BlockGetter level, Entity entity, boolean detached,
+                                     boolean mirror, float partialTick, CallbackInfo ci) {
+        if (LaneRenderer.activeLaneCamera() != null || !initialized || this.entity == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || this.level != mc.level || level != mc.level) return;
+        Camera camera = (Camera) (Object) this;
+        if (camera == mc.gameRenderer.getMainCamera() && LaneRenderer.laneOf(camera) == null) {
+            ExternalCameraPose.capture(camera, mc.level);
+        }
+    }
+
+    @Inject(method = "reset", at = @At("HEAD"))
+    private void invalidateExternalPose(CallbackInfo ci) {
+        ExternalCameraPose.invalidate((Camera) (Object) this);
     }
 
     /**

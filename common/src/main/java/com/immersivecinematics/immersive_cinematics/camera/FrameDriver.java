@@ -8,6 +8,7 @@ import com.immersivecinematics.immersive_cinematics.util.FatalErrors;
 import com.immersivecinematics.immersive_cinematics.util.GameClock;
 import com.immersivecinematics.immersive_cinematics.util.PreviewClock;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -75,7 +76,9 @@ final class FrameDriver {
 
         // 暂停联动取并集：任一游戏实例声明 pause_when_game_paused 即按游戏暂停处理；
         // 编辑器实例不参与——编辑器播放的暂停/播放由编辑器驱动，与游戏暂停无关。
-        boolean gamePaused = Minecraft.getInstance().isPaused() && registry.isAnyPauseWhenGamePaused();
+        Minecraft mc = Minecraft.getInstance();
+        boolean gamePaused = mc.isPaused() && registry.isAnyPauseWhenGamePaused();
+        ClientLevel level = mc.level;
 
         // 诊断：打印暂停判定组成——若游戏内播放被误判为暂停（gamePaused/编辑器暂停态异常）即可见。
         if (LOGGER.isDebugEnabled()) {
@@ -116,6 +119,30 @@ final class FrameDriver {
                 boolean instancePaused = instance.isEditorDriven() ? previewChannel.isEditorPaused() : gamePaused;
                 // 本实例的时钟读数：游戏实例 = 共享虚拟时钟；编辑器实例 = 编辑器播放头（各自计时）
                 double instanceClock = instance.isEditorDriven() ? previewTime : gameTime;
+
+                if (instance.isHandingOff() && !instance.inHandoffWorld(level)) {
+                    lifecycle.emergencyStop();
+                    registry.setFrameCaches(false, false);
+                    return;
+                }
+                if (instance.enterComplete()) {
+                    instance.finishEnter(instanceClock);
+                    ledger.reportPlaybackStarted(instance.script(), instance);
+                    if (gamePaused && !pauseTransition) {
+                        ledger.sendPausePacket(instance.scriptId(), instance.instanceId(), true, Float.NaN, 0f);
+                    }
+                }
+                if (instance.isHandingOff()) {
+                    // 先显示权重 1 的一帧，再清理；交接不因覆盖层仍在渐出而延时。
+                    if (instance.exitComplete()) {
+                        lifecycle.deactivateNow(instance);
+                    } else {
+                        instance.renderHandoff(instanceClock);
+                        anyActiveCameraClip = true;
+                        if (instance == top) topActiveCameraClip = true;
+                    }
+                    continue;
+                }
 
                 // 每帧同步音频状态（幂等；对齐 MC SoundEngine：暂停时无新声音、已有实例幂等 pause）。
                 // 必须位于 player.onRenderFrame 之前并每帧执行。挂起（规则 until / pause 动作）与游戏暂停
@@ -170,13 +197,15 @@ final class FrameDriver {
                     }
                     // 分支出口：规则求值之后推进（本帧 goto_clip 启动的分支在这里立即可被观察到；
                     // 完成 / 失败都在同一帧收口）。异常只跳过本帧，不中断播放。
-                    try {
-                        instance.branch().poll();
-                    } catch (Exception e) {
-                        ErrorLog.logRateLimited("Playback", "branch", 5000L, "分支出口解析异常（本帧跳过）", e);
+                    if (!instance.isExiting()) {
+                        try {
+                            instance.branch().poll();
+                        } catch (Exception e) {
+                            ErrorLog.logRateLimited("Playback", "branch", 5000L, "分支出口解析异常（本帧跳过）", e);
+                        }
                     }
                     // 挂起开始 / 结束是帧级事件：状态变化那一帧发一条暂停握手（服务端冻结 / 解冻 EVENT 时间线）
-                    if (!instance.isEditorDriven() && player.isPlaying()
+                    if (!instance.isExiting() && !instance.isEditorDriven() && player.isPlaying()
                             && player.isSuspended() != suspendedBefore) {
                         String scriptId = player.getScriptId();
                         if (!"<none>".equals(scriptId)) {
@@ -192,7 +221,7 @@ final class FrameDriver {
                     if (instance == top) topActiveCameraClip = instanceCameraClip;
                 }
 
-                if (instance.isStopping() && !OverlayManager.INSTANCE.isAnimating(instance)) {
+                if (instance.isStopping() && !instance.isExiting() && !OverlayManager.INSTANCE.isAnimating(instance)) {
                     lifecycle.deactivateNow(instance);
                     continue;
                 }
@@ -209,6 +238,10 @@ final class FrameDriver {
                         // 精确作用于本实例：其他并行实例不受影响
                         lifecycle.requestExit(instance, ExitReason.NATURAL_END);
                     }
+                }
+                if (instance.isExiting()) {
+                    anyActiveCameraClip = true;
+                    if (instance == top) topActiveCameraClip = true;
                 }
             } catch (Exception e) {
                 FatalErrors.rethrowIfFatal(e);

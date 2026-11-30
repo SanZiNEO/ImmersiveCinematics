@@ -3,22 +3,30 @@ package com.immersivecinematics.immersive_cinematics.camera;
 import com.immersivecinematics.immersive_cinematics.camera.cover.CameraCoverChain;
 import com.immersivecinematics.immersive_cinematics.camera.cover.CameraModifier;
 import com.immersivecinematics.immersive_cinematics.camera.cover.ClipModifier;
+import com.immersivecinematics.immersive_cinematics.camera.handoff.ExternalCameraPose;
 import com.immersivecinematics.immersive_cinematics.camera.rule.RuleArtifactLedger;
+import com.immersivecinematics.immersive_cinematics.camera.transition.TransitionFrame;
 import com.immersivecinematics.immersive_cinematics.client.lane.CameraLeasePool;
 import com.immersivecinematics.immersive_cinematics.control.CompletionReason;
 import com.immersivecinematics.immersive_cinematics.overlay.OverlayManager;
+import com.immersivecinematics.immersive_cinematics.script.CameraLane;
+import com.immersivecinematics.immersive_cinematics.script.CameraTrackPlayer;
 import com.immersivecinematics.immersive_cinematics.script.CinematicScript;
 import com.immersivecinematics.immersive_cinematics.script.Clip;
 import com.immersivecinematics.immersive_cinematics.script.ScriptMeta;
 import com.immersivecinematics.immersive_cinematics.script.ScriptPlayer;
+import com.immersivecinematics.immersive_cinematics.script.Timeline;
 import com.immersivecinematics.immersive_cinematics.script.TimelineTrack;
-import com.immersivecinematics.immersive_cinematics.spi.TrackTypeId;
 import com.immersivecinematics.immersive_cinematics.script.execution.ClipBranchController;
 import com.immersivecinematics.immersive_cinematics.script.execution.ClipBranchHost;
 import com.immersivecinematics.immersive_cinematics.script.execution.ClipExecution;
 import com.immersivecinematics.immersive_cinematics.script.execution.ClipExitResolver;
+import com.immersivecinematics.immersive_cinematics.script.execution.ExecutionDirection;
 import com.immersivecinematics.immersive_cinematics.script.rule.runtime.RuleRuntime;
+import com.immersivecinematics.immersive_cinematics.spi.TrackTypeId;
 import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -47,7 +55,46 @@ public final class PlaybackInstance implements ClipBranchHost {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("ImmersiveCinematics/CameraManager");
 
-    private final ScriptPlayer player = new ScriptPlayer();
+    private enum Phase { IDLE, ENTER, PLAYING, EXIT, ENDED }
+
+    private final ScriptPlayer player;
+    private Phase phase = Phase.IDLE;
+
+    private int handoffTrackIndex = -1;
+    private CameraTrackPlayer handoffTrack;
+    private ScriptMeta.HandoffDirection exitHandoff;
+    private ClientLevel handoffLevel;
+
+    private CameraLane handoffEndpoint;
+    private CameraLane handoffTopLane;
+    private TransitionFrame externalPose;
+    private double handoffStart;
+    private double handoffDuration;
+    private double lastHandoffProgress;
+    private double exitFrame;
+
+    /** 保留现有播放器的轨道装配；只有交接期的时钟和音轨活跃性不同。 */
+    private final class InstancePlayer extends ScriptPlayer {
+        @Override
+        public double getElapsedSeconds() {
+            if (phase == Phase.ENTER) return 0.0;
+            if (phase == Phase.EXIT) return exitFrame;
+            return super.getElapsedSeconds();
+        }
+
+        @Override
+        public double timelineTime() {
+            return phase == Phase.EXIT ? exitFrame : super.timelineTime();
+        }
+
+        @Override
+        public boolean isClipActive(Clip clip, double head) {
+            // ENTER 的首帧预执行不启动音轨；EXIT 重定位时只清这一个实例的声音。
+            // 不能用 pauseAudio()，它会暂停全局 SoundEngine。
+            if (isHandingOff() && TrackTypeId.AUDIO.equals(clip.getTrackType())) return false;
+            return super.isClipActive(clip, head);
+        }
+    }
 
     /**
      * 是否为编辑器播放实例。
@@ -88,7 +135,7 @@ public final class PlaybackInstance implements ClipBranchHost {
      * {@link #replaceScript} 时随播放器重建（{@link ScriptPlayer} 在每次启播/替换脚本时换新账本实例，
      * 控制器必须指向当前账本，否则分支读到的是已废弃的记录）。
      */
-    private ClipBranchController branch = new ClipBranchController(player.executions(), exits, this);
+    private ClipBranchController branch;
 
     /**
      * 网络侧播放账本：本实例的 seek 上报出口。由 {@code PlaybackLifecycle} 在创建实例时注入；
@@ -96,9 +143,11 @@ public final class PlaybackInstance implements ClipBranchHost {
      */
     private PlaybackLedger ledger;
 
-    PlaybackInstance(CameraCoverChain coverChain, boolean editorDriven) {
+    PlaybackInstance(CameraCoverChain coverChain, boolean editorDriven, ScriptMeta.CameraHandoff handoff) {
         this.coverChain = coverChain;
         this.editorDriven = editorDriven;
+        this.player = !editorDriven && handoff != null ? new InstancePlayer() : new ScriptPlayer();
+        this.branch = new ClipBranchController(player.executions(), exits, this);
         this.artifactLedger.attachOwner(this);
         this.rules.attachOwner(this);
         // 待执行动作参与自然完成：判定成功后已承诺的动作不得被内容采样结束静默丢弃
@@ -189,11 +238,13 @@ public final class PlaybackInstance implements ClipBranchHost {
      * @param script       已解析的脚本对象
      * @param instanceId   服务端播放请求的播放实例 id；本地来源传空串
      * @param preExecuteAt 预执行首帧的期望 elapsed 时间（编辑器播放 = 播放头，游戏内 = 0）
+     * @param gameTime     游戏时钟读数（交接计时独立于脚本播放头）
      */
-    void start(CinematicScript script, String instanceId, double preExecuteAt) {
+    void start(CinematicScript script, String instanceId, double preExecuteAt, double gameTime) {
         this.instanceId = instanceId != null ? instanceId : "";
         // 层归属先接线（建 TrackPlayer / 建层发生在 player.start 内）：层按本实例过滤渐出与清理
         this.player.attachOwner(this);
+        Clip enterClip = prepareHandoff(script);
         this.player.start(script, preExecuteAt);
         ScriptMeta meta = script.getMeta();
         this.behavior = meta != null ? meta.getBehavior() : null;
@@ -202,6 +253,142 @@ public final class PlaybackInstance implements ClipBranchHost {
         artifactLedger.reset();
         rules.sync(script, player);
         syncExits(script);
+        if (enterClip != null) {
+            CameraLane endpoint = handoffTrack != null ? handoffTrack.sampleHandoffFrame(enterClip, 0.0, 0.0) : null;
+            if (endpoint != null) {
+                beginHandoff(endpoint, gameTime, meta.getCameraHandoff().enter().duration());
+            } else {
+                finishEnter(gameTime);
+                player.onRenderFrame(0.0);
+            }
+        }
+    }
+
+    /** 只在正常游戏实例创建时装配；编辑器预览不会绑定交接轨道。 */
+    private Clip prepareHandoff(CinematicScript script) {
+        phase = Phase.PLAYING;
+        ScriptMeta.CameraHandoff handoff = script.getMeta().getCameraHandoff();
+        if (editorDriven || handoff == null) return null;
+        boolean enter = handoff.enter() != null && handoff.enter().isActive();
+        boolean exit = handoff.exit() != null && handoff.exit().isActive() && script.hasFiniteContentEnd();
+        if (!enter && !exit) return null;
+        List<TimelineTrack> tracks = script.getTimeline().getTracks();
+        handoffTrackIndex = handoff.resolveTrack(tracks);
+        if (handoffTrackIndex < 0) return null;
+        handoffLevel = Minecraft.getInstance().level;
+        exitHandoff = exit ? handoff.exit() : null;
+        if (enter) {
+            for (Clip clip : tracks.get(handoffTrackIndex).getClips()) {
+                if (clip.getStartTime() != 0f) continue;
+                externalPose = ExternalCameraPose.snapshot();
+                if (externalPose == null) break;
+                phase = Phase.ENTER;
+                return clip;
+            }
+        }
+        return null;
+    }
+
+    /** CAMERA 驱动由正常轨道工厂构造；交接只借目标轨已有的驱动与片段身份。 */
+    public void bindHandoffTrack(int trackIndex, CameraTrackPlayer track) {
+        if (trackIndex == handoffTrackIndex) handoffTrack = track;
+    }
+
+    boolean isEntering() { return phase == Phase.ENTER; }
+    boolean isExiting() { return phase == Phase.EXIT; }
+    boolean isHandingOff() { return isEntering() || isExiting(); }
+    boolean isPlayingContent() { return phase == Phase.PLAYING; }
+
+    boolean inHandoffWorld(ClientLevel level) {
+        return handoffLevel == null || handoffLevel == level;
+    }
+
+    boolean enterComplete() {
+        return isEntering() && lastHandoffProgress == 1.0;
+    }
+
+    void finishEnter(double gameTime) {
+        phase = Phase.PLAYING;
+        handoffEndpoint = null;
+        handoffTopLane = null;
+        externalPose = null;
+        player.alignTime(0.0, gameTime);
+    }
+
+    boolean beginExit(double gameTime) {
+        if (exitHandoff == null || handoffTrack == null || !inHandoffWorld(Minecraft.getInstance().level)
+                || !player.executions().hasFiniteContentEnd()) return false;
+        TransitionFrame destination = ExternalCameraPose.snapshot();
+        if (destination == null) return false;
+
+        exitFrame = player.executions().contentEnd();
+        Timeline timeline = script().getTimeline();
+        if (script().getMeta().isMacroLoop() && timeline.getLoopEnd() > Math.max(0.0, timeline.getLoopStart())) {
+            exitFrame = timeline.getLoopEnd();
+        }
+
+        // 取主轨最后可见的展开窗口；有限宏观循环可在片段中截断。
+        ClipExecution endExecution = null;
+        double trackEnd = Double.NEGATIVE_INFINITY;
+        for (Clip clip : player.clipsForTrack(handoffTrackIndex)) {
+            ClipExecution execution = player.executions().executionOf(clip);
+            double end = Math.min(exitFrame, execution.windowEnd());
+            if (end > execution.windowStart() && end >= trackEnd) {
+                trackEnd = end;
+                endExecution = execution;
+            }
+        }
+        if (endExecution == null) return false;
+        CameraLane endpoint = handoffTrack.sampleHandoffFrame(endExecution.clip(), trackEnd,
+                exitLocalTime(endExecution, trackEnd));
+        if (endpoint == null) return false;
+
+        phase = Phase.EXIT;
+        externalPose = destination;
+        player.repositionAudio(exitFrame);
+        player.stopOneShotSounds();
+        player.getPlayerMovement().onStop();
+        beginHandoff(endpoint, gameTime, exitHandoff.duration());
+        return true;
+    }
+
+    private static double exitLocalTime(ClipExecution execution, double trackEnd) {
+        double duration = execution.duration();
+        int index = execution.loopCount() - 1;
+        double offset = duration;
+        if (trackEnd < execution.windowEnd()) {
+            double elapsed = trackEnd - (execution.windowEnd() - duration * execution.loopCount());
+            // 到达循环边界时取上一圈的末帧，而不是下一圈的起点。
+            index = Math.max(0, Math.min(index, (int) Math.ceil(elapsed / duration) - 1));
+            offset = Math.max(0.0, Math.min(duration, elapsed - index * duration));
+        }
+        return ExecutionDirection.of(execution.loopMode(), index) == ExecutionDirection.FORWARD
+                ? offset : duration - offset;
+    }
+
+    private void beginHandoff(CameraLane endpoint, double gameTime, double duration) {
+        handoffEndpoint = endpoint;
+        handoffStart = gameTime;
+        handoffDuration = duration;
+        lastHandoffProgress = -1.0;
+        handoffTrack.beginHandoffFrame(endpoint);
+        List<CameraLane> lanes = player.activeCameraLanes();
+        CameraLane top = lanes.get(lanes.size() - 1);
+        handoffTopLane = top == endpoint ? null : top;
+        renderHandoff(gameTime);
+    }
+
+    boolean exitComplete() { return isExiting() && lastHandoffProgress == 1.0; }
+
+    void renderHandoff(double gameTime) {
+        double progress = Math.max(0.0, Math.min(1.0, (gameTime - handoffStart) / handoffDuration));
+        if (progress != lastHandoffProgress) {
+            handoffTrack.renderHandoffFrame(handoffEndpoint, externalPose, isEntering(), progress);
+            lastHandoffProgress = progress;
+        }
+        // 全局覆盖链仍取合成末位，避免把非主轨的 lane 换成交接相机。
+        CameraLane top = handoffTopLane == null ? handoffTrack.handoffFrame() : handoffTopLane;
+        CameraManager.INSTANCE.setScriptState(top.state(), top.clip().getSuppressModifiers());
     }
 
     /** 编辑器增量替换脚本数据（常驻实例零重启）：播放数据与行为快照一起刷新。 */
@@ -222,6 +409,12 @@ public final class PlaybackInstance implements ClipBranchHost {
 
     /** 停止播放：清空轨道（音频实例、覆盖层随之释放）+ 注销本实例的 Modifier + 清规则槽（释放挂起）。 */
     void stop(CompletionReason reason) {
+        phase = Phase.ENDED;
+        handoffTrack = null;
+        handoffLevel = null;
+        handoffEndpoint = null;
+        handoffTopLane = null;
+        externalPose = null;
         // 生命周期收口：实例停止即归还全部租约（视角快照 / 颜色历史 / 剔除槽）
         CameraLeasePool.releaseOwner(this);
         this.player.stop(reason);
@@ -396,7 +589,7 @@ public final class PlaybackInstance implements ClipBranchHost {
      */
     @Override
     public void seekTo(double timelineSeconds) {
-        if (!Double.isFinite(timelineSeconds)) return;
+        if (!Double.isFinite(timelineSeconds) || isHandingOff()) return;
         player.seekTo(timelineSeconds);
         if (editorDriven || ledger == null || !player.isPlaying()) return;
         if (instanceId == null || instanceId.isEmpty()) return;

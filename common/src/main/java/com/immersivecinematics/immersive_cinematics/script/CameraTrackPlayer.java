@@ -2,10 +2,13 @@ package com.immersivecinematics.immersive_cinematics.script;
 
 import com.immersivecinematics.immersive_cinematics.api.CameraState;
 import com.immersivecinematics.immersive_cinematics.camera.CameraManager;
+import com.immersivecinematics.immersive_cinematics.camera.PlaybackInstance;
 import com.immersivecinematics.immersive_cinematics.camera.source.CameraFrameEvaluator;
 import com.immersivecinematics.immersive_cinematics.camera.source.EntityTargetResolver;
 import com.immersivecinematics.immersive_cinematics.camera.source.LaneSnapshotCollector;
 import com.immersivecinematics.immersive_cinematics.camera.source.WorldPointLocator;
+import com.immersivecinematics.immersive_cinematics.camera.transition.TransitionBlend;
+import com.immersivecinematics.immersive_cinematics.camera.transition.TransitionFrame;
 import com.immersivecinematics.immersive_cinematics.camera.transition.TransitionSpec;
 import com.immersivecinematics.immersive_cinematics.script.path.PathBindingSource;
 import com.immersivecinematics.immersive_cinematics.script.path.PathCollectionSource;
@@ -13,6 +16,7 @@ import com.immersivecinematics.immersive_cinematics.script.track.TrackDriver;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -47,6 +51,10 @@ public class CameraTrackPlayer implements TrackDriver {
      */
     private final List<Clip> frameActiveClips = new ArrayList<>(2);
 
+    private List<CameraLane> handoffLanes;
+    private List<CameraLane> handoffLanesView;
+    private int handoffLaneIndex;
+
     public CameraTrackPlayer(ScriptPlayer scriptPlayer, Vec3 originPos, CameraManager cameraManager, int trackIndex) {
         this.scriptPlayer = scriptPlayer;
         this.trackIndex = trackIndex;
@@ -54,6 +62,9 @@ public class CameraTrackPlayer implements TrackDriver {
         WorldPointLocator pointLocator = new WorldPointLocator();
         this.evaluator = new CameraFrameEvaluator(entityResolver, pointLocator, originPos, scriptPlayer);
         this.laneCollector = new LaneSnapshotCollector(entityResolver, evaluator, scriptPlayer);
+        if (scriptPlayer.owner() instanceof PlaybackInstance instance) {
+            instance.bindHandoffTrack(trackIndex, this);
+        }
     }
 
     /** 动态数据源：replaceScript 后自动用新数据，无需重建轨道 */
@@ -68,7 +79,7 @@ public class CameraTrackPlayer implements TrackDriver {
      * @return 空列表 = 本轨本帧不产出画面（片段间隙 / 目标不可用 / 编辑器直控）
      */
     public List<CameraLane> getLaneSnapshots() {
-        return laneCollector.getLaneSnapshots();
+        return handoffLanesView != null ? handoffLanesView : laneCollector.getLaneSnapshots();
     }
 
     /**
@@ -95,6 +106,7 @@ public class CameraTrackPlayer implements TrackDriver {
 
     @Override
     public void onRenderFrame(double globalTime) {
+        if (handoffLanes != null) clearHandoffFrame();
         // 脚本替换（含首次接入）→ 重建路径绑定来源；同一脚本不重复新建
         syncPathBindings();
         // 本帧无写入 → lane 快照为空；有写入时由顶层路径与逐 clip 捕获填值
@@ -159,6 +171,76 @@ public class CameraTrackPlayer implements TrackDriver {
         if (topLane != null) laneCollector.add(topLane);
     }
 
+    /** 复用普通 clip 求值：局部时间 0 / duration 会采样 value 或钳制到首 / 末关键帧。 */
+    public CameraLane sampleHandoffFrame(Clip clip, double globalTime, double localTime) {
+        syncPathBindings();
+        // t=0 的预执行可能已经产出所需的单片段快照。
+        if (transitionPair < 0) {
+            List<CameraLane> lanes = laneCollector.getLaneSnapshots();
+            for (int i = 0; i < lanes.size(); i++) {
+                CameraLane lane = lanes.get(i);
+                if (lane.clip() == clip && lane.sample().executionLocalTime == localTime) return lane;
+            }
+        }
+        if (!evaluator.isClipUsable(clip)) return null;
+        return evaluator.renderSingle(globalTime, clip, localTime, true, CameraFrameEvaluator.TOP_LANE);
+    }
+
+    /** 保持同轨其他片段的 lane 和叠放位置；只替换交接目标所属的 lane。 */
+    public void beginHandoffFrame(CameraLane endpoint) {
+        List<CameraLane> lanes = laneCollector.getLaneSnapshots();
+        List<CameraLane> frozen = new ArrayList<>(lanes.size() + 1);
+        handoffLaneIndex = -1;
+        for (int i = 0; i < lanes.size(); i++) {
+            CameraLane lane = lanes.get(i);
+            if (lane.clip() == endpoint.clip()) handoffLaneIndex = i;
+            frozen.add(lane);
+        }
+        if (handoffLaneIndex < 0) {
+            handoffLaneIndex = frozen.size();
+            frozen.add(endpoint);
+        } else {
+            frozen.set(handoffLaneIndex, endpoint);
+        }
+        handoffLanes = frozen;
+        handoffLanesView = Collections.unmodifiableList(frozen);
+        if (!frameActiveClips.contains(endpoint.clip())) frameActiveClips.add(endpoint.clip());
+    }
+
+    private void clearHandoffFrame() {
+        handoffLanes = null;
+        handoffLanesView = null;
+    }
+
+    /** 已发布的交接帧；不重新拼接其他轨道的 lane。 */
+    public CameraLane handoffFrame() {
+        return handoffLanes.get(handoffLaneIndex);
+    }
+
+    /** 在该片段原有的 lane / 租约上发布交接帧，不触发 clip 间的 morph。 */
+    public void renderHandoffFrame(CameraLane endpoint, TransitionFrame external, boolean entering, double progress) {
+        double externalWeight = entering ? 1.0 - progress : progress;
+        CameraLane lane = endpoint;
+        if (externalWeight > 0.0) {
+            CameraState script = endpoint.state();
+            Vec3 pos = script.position();
+            boolean atExternal = externalWeight >= 1.0;
+            Vec3 blended = atExternal ? new Vec3(external.px, external.py, external.pz) : new Vec3(
+                    TransitionBlend.axis(pos.x, external.px, externalWeight),
+                    TransitionBlend.axis(pos.y, external.py, externalWeight),
+                    TransitionBlend.axis(pos.z, external.pz, externalWeight));
+            float yaw = atExternal ? external.yaw : entering
+                    ? TransitionBlend.angle(external.yaw, script.yaw(), progress)
+                    : TransitionBlend.angle(script.yaw(), external.yaw, progress);
+            float pitch = atExternal ? external.pitch : entering
+                    ? TransitionBlend.angle(external.pitch, script.pitch(), progress)
+                    : TransitionBlend.angle(script.pitch(), external.pitch, progress);
+            CameraState state = new CameraState(blended, yaw, pitch, script.roll(), script.fov(), script.zoom());
+            lane = new CameraLane(state, endpoint.clip(), endpoint.sample(), endpoint.composite());
+        }
+        handoffLanes.set(handoffLaneIndex, lane);
+    }
+
     /**
      * 脚本替换时重建脚本级路径绑定来源：脚本为 {@code null} 或路径集合为空 → {@link PathBindingSource#NONE}
      * （行为与无路径集合的旧脚本一致）；同一脚本对象不重复新建来源（每帧只做一次身份比较）。
@@ -202,6 +284,7 @@ public class CameraTrackPlayer implements TrackDriver {
 
     @Override
     public void onStop() {
+        clearHandoffFrame();
         laneCollector.clear();
         frameActiveClips.clear();
         entityResolver.clear();
@@ -222,6 +305,7 @@ public class CameraTrackPlayer implements TrackDriver {
     /** 数据替换后复位派生状态：lane 快照 / 目标锁 / 过渡 / 路径绑定（都按脚本数据重建）。 */
     @Override
     public void onScriptReplaced() {
+        clearHandoffFrame();
         laneCollector.clear();
         frameActiveClips.clear();
         entityResolver.clear();

@@ -105,7 +105,7 @@ final class PlaybackLifecycle {
             // 本次请求直接开播：同脚本旧排队副本已被本次请求取代，移除，避免本实例结束后又拉起旧副本
             scriptQueue.cancel(script.getId());
             PlaybackInstance started = startScriptInternal(script, instanceId);
-            ledger.reportPlaybackStarted(script, started);
+            reportPlaybackStarted(script, started);
             return 1;
         }
 
@@ -231,8 +231,20 @@ final class PlaybackLifecycle {
     private void deactivate(PlaybackInstance instance) {
         if (instance == null) return;
         if (instance.isStopping()) return;
+        boolean entering = instance.isEntering();
+        boolean handoff = instance.beginExit(gameClock.seconds());
+        if (entering && !handoff) {
+            // 内容尚未起播：取消入场，不在退出请求之后启动时间线。
+            deactivateNow(instance);
+            return;
+        }
         OverlayManager.INSTANCE.startFadeOut(instance);
         instance.markStopping();
+        if (handoff && !entering) {
+            // EXIT 不再分发轨道或规则；服务端 EVENT 也冻结在结束帧。
+            ledger.sendPausePacket(instance.scriptId(), instance.instanceId(), true,
+                    Float.NaN, (float) instance.player().timelineTime());
+        }
     }
 
     /** 置入实例的退出原因；无实例时没有播放可结束，无需记录。 */
@@ -301,7 +313,7 @@ final class PlaybackLifecycle {
                 // 否则 ledger 会记下一条并不存在的播放（BACKLOG R3）
                 PlaybackInstance restarted = startScriptInternal(next, nextInstanceId);
                 if (restarted != null) {
-                    ledger.reportPlaybackStarted(next, restarted);
+                    reportPlaybackStarted(next, restarted);
                 } else {
                     ErrorLog.logRateLimited("Camera", "started-skipped", 5000L,
                             "播放启动未上报 started：玩家不在世界（scriptId=" + next.getId() + "）");
@@ -314,7 +326,7 @@ final class PlaybackLifecycle {
                 // 同上：startScriptInternal 返回 null（玩家不在世界）时不上报 started
                 PlaybackInstance started = startScriptInternal(next.script(), next.instanceId());
                 if (started != null) {
-                    ledger.reportPlaybackStarted(next.script(), started);
+                    reportPlaybackStarted(next.script(), started);
                 } else {
                     ErrorLog.logRateLimited("Camera", "started-skipped", 5000L,
                             "播放启动未上报 started：玩家不在世界（scriptId=" + next.script().getId() + "）");
@@ -340,6 +352,11 @@ final class PlaybackLifecycle {
 
         // 停用即失效快照；若上面接播了 pendingScript/队列（已有新实例），这里重建为接播后的最新值。
         refreshSnapshot.run();
+    }
+
+    private void reportPlaybackStarted(CinematicScript script, PlaybackInstance started) {
+        // 有 ENTER 时由帧驱动在进入 PLAYING 后上报，服务端 EVENT 不会提前开跑。
+        if (started == null || started.isPlayingContent()) ledger.reportPlaybackStarted(script, started);
     }
 
     /**
@@ -400,7 +417,7 @@ final class PlaybackLifecycle {
         previewChannel.setPreviewInitialized(true);
 
         // 列表顺序 = 叠放顺序：游戏实例插在编辑器实例之前，编辑器实例追加到末位（编辑器播放恒为顶层）。
-        PlaybackInstance instance = new PlaybackInstance(coverChain, editorDriven);
+        PlaybackInstance instance = new PlaybackInstance(coverChain, editorDriven, script.getMeta().getCameraHandoff());
         instance.attachLedger(ledger);
         if (editorDriven) {
             registry.addLast(instance);
@@ -414,7 +431,7 @@ final class PlaybackLifecycle {
         if (editorDriven) {
             instance.player().setClockSource(previewClock);
         }
-        instance.start(script, instanceId, editorDriven ? previewClock.seconds() : 0.0);
+        instance.start(script, instanceId, editorDriven ? previewClock.seconds() : 0.0, gameClock.seconds());
 
         // 行为开关按全部活跃实例取并集：内容行为全部实例参与，键鼠屏蔽由 computeUnion 单独排除编辑器实例。
         CinematicController.INSTANCE.recomputeUnion(registry.instanceBehaviors());

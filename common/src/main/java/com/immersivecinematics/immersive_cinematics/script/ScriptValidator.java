@@ -105,6 +105,7 @@ public final class ScriptValidator {
         }
 
         // ===== meta =====
+        ScriptMeta.CameraHandoff handoff = null;
         if (!root.has("meta") || !root.get("meta").isJsonObject()) {
             issues.add("meta 缺失或不是对象（需要 id/name/author）");
         } else {
@@ -122,6 +123,11 @@ public final class ScriptValidator {
             }
             checkMaxLength(meta, "meta", "name", 50, issues);
             checkMaxLength(meta, "meta", "author", 30, issues);
+            try {
+                handoff = ScriptParser.parseCameraHandoff(meta.get("camera_handoff"));
+            } catch (ScriptParser.ScriptParseException e) {
+                issues.add(e.getMessage());
+            }
         }
 
         // ===== meta 宏观循环（macro_loop）=====
@@ -240,6 +246,7 @@ public final class ScriptValidator {
 
         // ===== 逐轨道 =====
         JsonArray tracks = timeline.getAsJsonArray("tracks");
+        int handoffMatches = 0;
         for (int ti = 0; ti < tracks.size(); ti++) {
             JsonElement te = tracks.get(ti);
             if (!te.isJsonObject()) {
@@ -259,6 +266,12 @@ public final class ScriptValidator {
                 }
             }
 
+            try {
+                String id = ScriptParser.parseTrackId(track.get("id"), tp + ".id");
+                if (handoff != null && handoff.matchesTrack(trackTypeOf(type), id)) handoffMatches++;
+            } catch (ScriptParser.ScriptParseException e) {
+                issues.add(e.getMessage());
+            }
             if (!track.has("clips") || !track.get("clips").isJsonArray()) {
                 issues.add(tp + ".clips 缺失或不是数组（轨道需要 clips 数组）");
                 continue;
@@ -298,6 +311,9 @@ public final class ScriptValidator {
 
                 ObjectValidator.validate(type == null ? null : trackTypeOf(type), clip, cp, issues);
             }
+        }
+        if (handoff != null && handoffMatches != 1) {
+            issues.add(ScriptParser.invalidHandoffTrack(handoff).getMessage());
         }
         return issues;
     }

@@ -12,14 +12,20 @@ public class TimelineTrack {
 
     private final TrackTypeId type;
     private final List<Clip> clips;
+    private final String id;
 
     /**
      * @param type  轨道类型
      * @param clips 该轨道的片段列表（按时间轴顺序）
      */
     public TimelineTrack(TrackTypeId type, List<Clip> clips) {
+        this(type, clips, null);
+    }
+
+    public TimelineTrack(TrackTypeId type, List<Clip> clips, String id) {
         this.type = type;
         this.clips = clips;
+        this.id = id;
     }
 
     /** 轨道类型。 */
@@ -27,6 +33,9 @@ public class TimelineTrack {
 
     /** 获取通用片段列表。 */
     public List<Clip> getClips() { return clips; }
+
+    /** 可选的脚本轨道 id。 */
+    public String getId() { return id; }
 
     @Override
     public String toString() {
