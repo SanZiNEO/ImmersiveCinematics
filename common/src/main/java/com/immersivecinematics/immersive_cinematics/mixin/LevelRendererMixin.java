@@ -6,24 +6,29 @@ import com.immersivecinematics.immersive_cinematics.client.lane.ViewScope;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Camera;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * {@code LevelRenderer} 的通用渲染挂点（不依赖 {@code setupRender}）：整屏描边屏蔽，以及 lane pass 的
- * 清屏 alpha / 内容开关（天空、云、天气、实体）。
+ * 清屏 alpha / 内容开关（天空、云、天气、实体）与实心方块内的地形遮挡剔除。
  *
- * {@code setupRender} 专属的视图中心与遮挡开关在 {@link LevelRendererVanillaMixin}：优化模组
+ * {@code setupRender} 专属的视图中心在 {@link LevelRendererVanillaMixin}：优化模组
  * （Sodium / Rubidium / Embeddium）改写该方法时由 MixinPlugin 跳过那个 mixin，改走它们的
  * Camera / Frustum 优化路径；本类的挂点始终应用。
  */
@@ -132,5 +137,43 @@ public class LevelRendererMixin {
         if (!LaneRenderer.shouldRenderEntities()) {
             ci.cancel();
         }
+    }
+
+    // ===== lane 相机在实心方块内：沿用原版与优化模组共用的 terrain spectator 参数 =====
+
+    @Shadow
+    private ClientLevel level;
+
+    @Unique
+    private Camera immersivecinematics$terrainCamera;
+
+    // 在读取 player 的 GETFIELD 前捕获，避开 redirect 的注入节点；redirect 立即取走相机，
+    // 不跨渲染阶段持有状态，嵌套 pass 不会覆盖外层相机。
+    @Inject(method = "renderLevel", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/player/LocalPlayer;isSpectator()Z",
+            ordinal = 0, shift = At.Shift.BEFORE))
+    private void immersivecinematics_captureTerrainCamera(PoseStack poseStack, float partialTick, long nanoTime,
+                                                         boolean renderBlockOutline, Camera camera,
+                                                         GameRenderer gameRenderer, LightTexture lightTexture,
+                                                         Matrix4f projectionMatrix, CallbackInfo ci) {
+        this.immersivecinematics$terrainCamera = camera;
+    }
+
+    // 只改地形准备的实参，不碰实体过滤用的第二次调用。
+    @Redirect(method = "renderLevel", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/player/LocalPlayer;isSpectator()Z", ordinal = 0))
+    private boolean immersivecinematics_terrainSpectator(LocalPlayer player) {
+        Camera camera = this.immersivecinematics$terrainCamera;
+        this.immersivecinematics$terrainCamera = null;
+        if (player.isSpectator()) {
+            return true;
+        }
+        // 跨维度 lane 使用已绑定目标世界的 LevelRenderer。
+        ClientLevel targetLevel = this.level;
+        if (!LaneRenderer.isRenderingLane() || camera == null || targetLevel == null) {
+            return false;
+        }
+        BlockPos pos = camera.getBlockPosition();
+        return targetLevel.getBlockState(pos).isSolidRender(targetLevel, pos);
     }
 }
