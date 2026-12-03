@@ -1,5 +1,6 @@
 package com.immersivecinematics.immersive_cinematics.media.capture;
 
+import com.immersivecinematics.immersive_cinematics.api.editor.EditorFrameSource;
 import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.Minecraft;
@@ -18,14 +19,20 @@ import java.util.List;
 import java.util.concurrent.ConcurrentLinkedDeque;
 
 /**
- * 唯一捕获入口：主 RenderTarget → 固定规格 FBO（GL_LINEAR 缩放、alpha 强制 1）→ 三缓冲 PBO 异步读回。
+ * 唯一捕获入口：主 RenderTarget → 固定规格 FBO（GL_LINEAR 缩放、alpha 强制 1）→ 按需三缓冲 PBO 异步读回。
  *
  * <p>线程边界：{@link #register}、{@link #unregister}、{@link #onHudRendered}、{@link #close} 以及
  * {@link Consumer} 的全部回调都<b>必须</b>在渲染线程调用（内部直接发 GL 调用）。</p>
  *
  * <p>按需捕获：每帧先问所有消费者 {@link Consumer#needsFrame}，无人需要时零 GL 调用、零分配。
- * 规格取第一个非 null 的 {@link Consumer#captureSpec}；
+ * 规格取第一个非 null 的 {@link Consumer#captureSpec}（有 GPU 租约且没有 CPU 规格时用
+ * {@link #editorFrames()} 的规格）；
  * 规格变化时重建 FBO / PBO / 缓冲池并通知所有消费者 {@link Consumer#onCaptureFormatChanged}。</p>
+ *
+ * <p>GPU 出口：捕获中心仍拥有 FBO 纹理。每次 blit 到捕获目标后，先向
+ * {@link #editorFrames()} 发布纹理元数据，再判断是否要 CPU 读回；只有 GPU 租约时
+ * 不建 PBO、不分配读回缓冲、不读像素。规格重建时纹理代数加一，已发布纹理先清成
+ * {@code textureId=0} 再删旧 GL 资源（见 {@link GpuFrameSource}）。</p>
  *
  * <p>读回延迟：PBO 环有 3 个槽。第 N 帧把像素写进 {@code pbo[write]}，同时映射并交付
  * {@code pbo[(write + 1) % 3]}（即两帧之前写入的那份）；因此首两帧只写不读，稳态下每帧交付
@@ -42,6 +49,16 @@ public final class CaptureHub {
 
     /** 全局唯一实例。 */
     public static final CaptureHub INSTANCE = new CaptureHub();
+
+    /**
+     * 编辑器 GPU 帧源：借出捕获中心的固定纹理，不转移所有权。
+     *
+     * <p>返回进程内单例；调用方只在渲染线程 {@link EditorFrameSource#acquire()} / 租约
+     * {@code release()}。捕获中心的开关、纹理与 {@link #close()} 仍只由主模组决定。</p>
+     */
+    public static EditorFrameSource editorFrames() {
+        return INSTANCE.gpuFrames;
+    }
 
     /** PBO 环槽数。 */
     private static final int PBO_COUNT = 3;
@@ -127,6 +144,9 @@ public final class CaptureHub {
     private int fboId = -1;
     private int texId = -1;
 
+    /** 纹理格式代数：捕获目标每次重建（含首次创建）加一；租约据此判断格式身份。 */
+    private long textureGeneration;
+
     private int captureWidth;
     private int captureHeight;
     private int captureFps;
@@ -137,8 +157,12 @@ public final class CaptureHub {
     /** 下一帧的序号；每次成功交付后自增。 */
     private long nextFrameId;
 
+    /** 编辑器 GPU 帧源；生命周期与捕获中心相同。 */
+    private final GpuFrameSource gpuFrames;
+
     private CaptureHub() {
         Arrays.fill(pboIds, -1);
+        gpuFrames = new GpuFrameSource(this);
     }
 
     /** 注册消费者；重复注册忽略。 */
@@ -163,22 +187,26 @@ public final class CaptureHub {
     public void onHudRendered(Minecraft mc) {
         if (closed) return;
         try {
-            if (consumers.isEmpty()) return;
+            if (consumers.isEmpty() && !gpuFrames.needsTexture()) return;
 
             long now = System.nanoTime();
 
-            boolean need = false;
+            boolean gpuNeed = gpuFrames.needsTexture();
+            boolean cpuNeed = false;
             for (int i = 0; i < consumers.size(); i++) {
                 Consumer c = consumers.get(i);
                 try {
-                    need |= c.needsFrame(now);
+                    cpuNeed |= c.needsFrame(now);
                 } catch (Exception e) {
                     ErrorLog.logRateLimited("Capture", "capture-needs-frame", LOG_INTERVAL_MS,
                             "消费者 needsFrame 回调异常（已跳过）：" + c.getClass().getName(), e);
                 }
             }
-            if (!need) return;
-            if (mc == null) return;
+            if (!gpuNeed && !cpuNeed) return;
+            if (mc == null) {
+                if (gpuNeed) gpuFrames.onTextureUnavailable();
+                return;
+            }
 
             CaptureSpec spec = null;
             {
@@ -198,7 +226,11 @@ public final class CaptureHub {
                     }
                 }
             }
-            if (spec == null) return;
+            if (spec == null && gpuNeed) spec = gpuFrames.textureSpec();
+            if (spec == null) {
+                if (gpuNeed) gpuFrames.onTextureUnavailable();
+                return;
+            }
 
             int w = spec.width();
             int h = spec.height();
@@ -208,14 +240,15 @@ public final class CaptureHub {
                 ErrorLog.logRateLimited("Capture", "capture-spec", LOG_INTERVAL_MS,
                         "非法捕获规格 " + w + "x" + h + "@" + fps + "（要求偶数尺寸 " + MIN_SIZE
                                 + ".." + MAX_SIZE + "、fps 1.." + MAX_FPS + "）：本帧跳过");
+                if (gpuNeed) gpuFrames.onTextureUnavailable();
                 return;
             }
 
             if (fboId == -1 || w != captureWidth || h != captureHeight || fps != captureFps) {
-                rebuild(w, h, fps);
+                rebuild(w, h, fps, cpuNeed);
             }
 
-            captureFrame(mc, now, w, h);
+            captureFrame(mc, now, w, h, cpuNeed, gpuNeed);
         } catch (Exception e) {
             ErrorLog.logRateLimited("Capture", "capture-hub", LOG_INTERVAL_MS,
                     "捕获异常（本帧跳过，下一帧重试）", e);
@@ -242,14 +275,23 @@ public final class CaptureHub {
         return droppedFrames;
     }
 
-    /** 已交付给消费者的帧总数（等于最近一帧的 frameId + 1）；渲染线程读。 */
+    /** 已交付给 CPU 消费者的帧总数（等于最近一帧的 frameId + 1）；渲染线程读。 */
     public long capturedFrames() {
         return nextFrameId;
     }
 
+    /** 是否已 {@link #close()}（同包帧源据此拒绝新租约）。 */
+    boolean isClosedForFrames() {
+        return closed;
+    }
+
     /** 释放 FBO / PBO / 缓冲池；幂等，可在渲染线程重复调用。 */
     public void close() {
+        if (closed) return;
         closed = true;
+        // 先让所有租约看到“无帧”，再删 GL 资源；租约不 pin 纹理，删除时不可能仍在绘制旧名。
+        long generation = ++textureGeneration;
+        gpuFrames.onTextureFormatChanged(0, 0, generation);
         poolBytes = -1;
         pool.clear();
         consumers.clear();
@@ -264,29 +306,44 @@ public final class CaptureHub {
 
     // ===== 捕获 =====
 
-    /** 取缓冲 → blit → PBO 读回 → 交付两帧前的那份。 */
-    private void captureFrame(Minecraft mc, long now, int w, int h) {
+    /** blit → 发布 GPU 纹理 → （只有 CPU 需要时）PBO 读回并交付两帧前的那份。 */
+    private void captureFrame(Minecraft mc, long now, int w, int h, boolean cpuNeed, boolean gpuNeed) {
         RenderTarget main = mc.getMainRenderTarget();
-        if (main == null || main.viewWidth <= 0 || main.viewHeight <= 0) return;
-
-        int expectedBytes = w * h * 4;
-        byte[] buffer = pool.pollFirst();
-        if (buffer == null) {
-            droppedFrames++;
-            return;
-        }
-        if (buffer.length != expectedBytes) {
-            // 旧规格残留（理论上回收端已按 poolBytes 拦下）：本帧丢弃，不还池。
-            droppedFrames++;
+        if (main == null || main.viewWidth <= 0 || main.viewHeight <= 0) {
+            if (gpuNeed) gpuFrames.onTextureUnavailable();
             return;
         }
 
-        int prevReadFbo = GL30.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
-        int prevDrawFbo = GL30.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-        int prevPackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
+        int prevReadFbo = 0;
+        int prevPackBuffer = 0;
+        boolean readbackStateSaved = false;
         boolean delivered = false;
+        byte[] buffer = null;
         try {
+            if (cpuNeed && !gpuNeed) {
+                // 纯 CPU 路径保持原行为：先拿缓冲，池空则连 blit 都省掉。
+                ensureReadback(w, h);
+                buffer = pollBuffer(w, h);
+                if (buffer == null) return;
+            }
+
             blitToFbo(main, w, h);
+
+            // 先把这一帧的纹理交给 GPU 租约；CPU 读回是否存在不影响它。
+            if (gpuNeed) gpuFrames.onTexture(texId, w, h, textureGeneration, now);
+
+            if (!cpuNeed) return;
+
+            if (buffer == null) {
+                // GPU 与 CPU 同时需要：blit / 发布在先，读回资源与缓冲在后。
+                ensureReadback(w, h);
+                buffer = pollBuffer(w, h);
+                if (buffer == null) return;
+            }
+
+            prevReadFbo = GL30.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+            prevPackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
+            readbackStateSaved = true;
 
             int write = pboWriteIndex;
             GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, pboIds[write]);
@@ -305,14 +362,30 @@ public final class CaptureHub {
             }
             pboWriteIndex = read;
         } finally {
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, prevPackBuffer);
+            if (readbackStateSaved) {
+                GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
+                GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, prevPackBuffer);
+            }
             if (!delivered) {
-                // 未交付（首两帧 / 映射失败 / 异常）：本帧缓冲直接还池。
+                // 未交付（首两帧 / 映射失败 / 异常 / 无 CPU 需求）：不留悬空缓冲。
                 recycle(buffer);
             }
         }
+    }
+
+    /** 从池取一个本规格缓冲；池空或旧规格残留返回 {@code null} 并计入丢帧。 */
+    private byte[] pollBuffer(int w, int h) {
+        byte[] buffer = pool.pollFirst();
+        if (buffer == null) {
+            droppedFrames++;
+            return null;
+        }
+        if (buffer.length != w * h * 4) {
+            // 旧规格残留（理论上回收端已按 poolBytes 拦下）：本帧丢弃，不还池。
+            droppedFrames++;
+            return null;
+        }
+        return buffer;
     }
 
     /** 主 RT → 固定规格 FBO，并把 alpha 统一刷成 1；结束后恢复 READ/DRAW、color mask、clear color。 */
@@ -426,8 +499,20 @@ public final class CaptureHub {
         }
     }
 
-    /** 规格重建：删旧 FBO/PBO、建新、重填池、重置 PBO 环并通知消费者。 */
-    private void rebuild(int w, int h, int fps) {
+    /**
+     * 规格重建：代数加一、旧纹理先失效，再删旧 FBO/PBO、建新、按需建读回资源并通知消费者。
+     *
+     * @param cpuReadback 本帧是否有 CPU 消费者需要帧；{@code false} 时不建 PBO / 缓冲池
+     */
+    private void rebuild(int w, int h, int fps, boolean cpuReadback) {
+        // 代数与“无帧”必须先于 deleteFbo 生效：渲染线程上的旧租约从这一刻起只读到 0，
+        // 不会拿即将删除的纹理名继续画。
+        long generation = ++textureGeneration;
+        captureWidth = w;
+        captureHeight = h;
+        captureFps = fps;
+        gpuFrames.onTextureFormatChanged(w, h, generation);
+
         deleteFbo();
         deletePbos();
 
@@ -435,21 +520,13 @@ public final class CaptureHub {
         poolBytes = -1;
         pool.clear();
 
-        captureWidth = w;
-        captureHeight = h;
-        captureFps = fps;
-
         initFbo(w, h);
-        initPbos(w, h);
-
-        int bytes = w * h * 4;
-        for (int i = 0; i < POOL_SIZE; i++) {
-            pool.addLast(new byte[bytes]);
+        if (cpuReadback) {
+            initReadback(w, h);
+        } else {
+            Arrays.fill(slotValid, false);
+            pboWriteIndex = 0;
         }
-        poolBytes = bytes;
-
-        Arrays.fill(slotValid, false);
-        pboWriteIndex = 0;
 
         for (int i = 0; i < consumers.size(); i++) {
             Consumer c = consumers.get(i);
@@ -460,6 +537,32 @@ public final class CaptureHub {
                         "消费者 onCaptureFormatChanged 回调异常：" + c.getClass().getName(), e);
             }
         }
+    }
+
+    /** 建 PBO 环与 {@value #POOL_SIZE} 个本规格读回缓冲；只在有 CPU 需求时调用。 */
+    private void initReadback(int w, int h) {
+        initPbos(w, h);
+        int bytes = w * h * 4;
+        for (int i = 0; i < POOL_SIZE; i++) {
+            pool.addLast(new byte[bytes]);
+        }
+        poolBytes = bytes;
+        Arrays.fill(slotValid, false);
+        pboWriteIndex = 0;
+    }
+
+    /**
+     * 确保读回资源与当前 FBO 规格一致。
+     *
+     * <p>纯 GPU 期间不建 PBO / 缓冲；CPU 消费者首次要帧（或规格已变）时在此补建，
+     * 不改变 WebUI 的首帧延迟与 PBO 环语义。尺寸一致时零操作。</p>
+     */
+    private void ensureReadback(int w, int h) {
+        if (pboIds[0] != -1 && poolBytes == w * h * 4) return;
+        deletePbos();
+        poolBytes = -1;
+        pool.clear();
+        initReadback(w, h);
     }
 
     // ===== GL 资源 =====
