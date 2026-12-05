@@ -216,13 +216,16 @@ public class ScriptParser {
         JsonObject metaObj = requireObject(root, p, "meta");
         rejectUnknownFields(metaObj, p, META_KEYS);
 
-        String id = requireString(metaObj, p, "id");
-        String name = requireString(metaObj, p, "name");
-        String author = requireString(metaObj, p, "author");
-        String description = optString(metaObj, "description", "");
+        String id = metaString(metaObj, p, "id");
+        String name = metaString(metaObj, p, "name");
+        String author = metaString(metaObj, p, "author");
+        String description = metaString(metaObj, p, "description");
 
         if (!id.matches("^[a-zA-Z0-9_]{1,32}$")) {
             throw new ScriptParseException(p + ".id", "必须匹配 ^[a-zA-Z0-9_]{1,32}$，实际: " + id);
+        }
+        if (name.isEmpty()) {
+            throw new ScriptParseException(p + ".name", "不允许为空");
         }
         if (name.length() > 50) {
             throw new ScriptParseException(p + ".name", "最长50字符，实际: " + name.length());
@@ -302,7 +305,7 @@ public class ScriptParser {
         Integer triggerPollInterval = optPollInterval(metaObj, "trigger_poll_interval", p);
 
         // 脚本维度限制（可选）
-        String dimension = optString(metaObj, "dimension", "");
+        String dimension = metaString(metaObj, p, "dimension");
 
         // 触发器定义（可选）
         List<TriggerDefinition> triggers = new ArrayList<>();
@@ -1318,6 +1321,20 @@ public class ScriptParser {
     private static String requireString(JsonObject obj, String p, String key) throws ScriptParseException {
         if (!obj.has(key)) throw new ScriptParseException(p + "." + key, "缺少必填字段");
         return obj.get(key).getAsString();
+    }
+
+    /** 按 meta schema 读取字符串：必填性和缺省值见 {@link SchemaRegistry#getMetaFields()}。 */
+    private static String metaString(JsonObject obj, String p, String key) throws ScriptParseException {
+        FieldDef def = SchemaRegistry.getMetaFields().get(key);
+        JsonElement value = obj.get(key);
+        if (value == null) {
+            if (def.required()) throw new ScriptParseException(p + "." + key, "缺少必填字段");
+            return (String) def.defaultValue();
+        }
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            throw new ScriptParseException(p + "." + key, "需要字符串");
+        }
+        return value.getAsString();
     }
 
     private static int requireInt(JsonObject obj, String p, String key) throws ScriptParseException {

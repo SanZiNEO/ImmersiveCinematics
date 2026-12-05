@@ -112,19 +112,20 @@ public final class ScriptValidator {
         // ===== meta =====
         ScriptMeta.CameraHandoff handoff = null;
         if (!root.has("meta") || !root.get("meta").isJsonObject()) {
-            issues.add("meta 缺失或不是对象（需要 id/name/author）");
+            issues.add("meta 缺失或不是对象（需要 id/name）");
         } else {
             JsonObject meta = root.getAsJsonObject("meta");
             rejectUnknownFields(meta, "meta", ScriptParser.META_KEYS, issues);
-            requireString(meta, "meta", "id", issues);
-            requireString(meta, "meta", "name", issues);
-            requireString(meta, "meta", "author", issues);
+            validateFieldsBySchema(SchemaRegistry.getMetaFields(), meta, "meta", "meta", null, true, issues);
             // 长度 / 格式硬限制（与 ScriptParser#parseMeta 同一口径——校验器放过的写法解析期会直接拒载脚本）
             if (meta.has("id") && meta.get("id").isJsonPrimitive() && meta.get("id").getAsJsonPrimitive().isString()) {
                 String id = meta.get("id").getAsString();
-                if (!id.isEmpty() && !id.matches("^[a-zA-Z0-9_]{1,32}$")) {
+                if (!id.matches("^[a-zA-Z0-9_]{1,32}$")) {
                     issues.add("meta.id 必须匹配 ^[a-zA-Z0-9_]{1,32}$（1~32 位字母 / 数字 / 下划线），实际: " + id);
                 }
+            }
+            if (meta.has("name") && isString(meta.get("name")) && meta.get("name").getAsString().isEmpty()) {
+                issues.add("meta.name 不允许为空");
             }
             checkMaxLength(meta, "meta", "name", 50, issues);
             checkMaxLength(meta, "meta", "author", 30, issues);
@@ -167,22 +168,6 @@ public final class ScriptValidator {
                         ? meta.get("macro_loop_mode").getAsString() : "repeat";
                 if ("pingpong".equals(mode)) {
                     issues.add("meta.macro_loop_mode=pingpong 第一版未实现：按 repeat 播放");
-                } else if (!"repeat".equals(mode)) {
-                    issues.add("meta.macro_loop_mode 未知值: " + mode + "（可选: repeat / pingpong）");
-                }
-            }
-        }
-
-        // ===== meta.play_mode：跨脚本播放关系（三态枚举，缺省 parallel）=====
-        if (root.has("meta") && root.get("meta").isJsonObject()) {
-            JsonObject meta = root.getAsJsonObject("meta");
-            if (meta.has("play_mode")) {
-                JsonElement playMode = meta.get("play_mode");
-                if (!isString(playMode)) {
-                    issues.add("meta.play_mode 需要字符串（parallel / exclusive / interruptible）");
-                } else if (!ScriptMeta.PlayMode.isKnown(playMode.getAsString())) {
-                    issues.add("meta.play_mode 未知值: " + playMode.getAsString()
-                            + "（可选: parallel / exclusive / interruptible），运行时按 parallel 处理");
                 }
             }
         }
@@ -2390,17 +2375,30 @@ public final class ScriptValidator {
      * {@link #validateTriggerConditions}）。未登记的字段保持静默（向前兼容，不做未知字段拒绝）。
      */
     private static void validateConditionsBySchema(JsonObject c, String p, String type, List<String> issues) {
-        Map<String, FieldDef> fields = TriggerSchemas.all().get(type);
+        validateFieldsBySchema(TriggerSchemas.all().get(type), c, p, type,
+                type + " 的必填条件字段", false, issues);
+    }
+
+    /**
+     * schema 通用校验：必填 / 类型 / enum 取值 / 有限数值。
+     * 字段增减与类型调整只改 schema 声明即可；跨字段语义由调用方另行检查。
+     */
+    private static void validateFieldsBySchema(Map<String, FieldDef> fields, JsonObject value,
+                                               String p, String label, String requiredHint,
+                                               boolean allowNullDefaults, List<String> issues) {
         if (fields == null) return;
         for (Map.Entry<String, FieldDef> entry : fields.entrySet()) {
             String key = entry.getKey();
             FieldDef def = entry.getValue();
             String fp = p + "." + key;
-            if (!c.has(key)) {
-                if (def.required()) issues.add(fp + " 缺失（" + type + " 的必填条件字段）");
+            if (!value.has(key)) {
+                if (def.required()) {
+                    issues.add(requiredHint == null ? fp + " 缺失" : fp + " 缺失（" + requiredHint + "）");
+                }
                 continue;
             }
-            JsonElement v = c.get(key);
+            JsonElement v = value.get(key);
+            if (allowNullDefaults && v.isJsonNull() && !def.required() && def.defaultValue() == null) continue;
             switch (def.type()) {
                 case "string" -> {
                     if (!isString(v)) issues.add(fp + " 需要字符串");
@@ -2412,6 +2410,9 @@ public final class ScriptValidator {
                 }
                 case "map" -> {
                     if (!v.isJsonObject()) issues.add(fp + " 需要对象（形如 { \"x\": ..., \"y\": ..., \"z\": ... }）");
+                }
+                case "object" -> {
+                    if (!v.isJsonObject()) issues.add(fp + " 需要对象");
                 }
                 case "array" -> {
                     if (!v.isJsonArray()) issues.add(fp + " 需要数组");
@@ -2432,7 +2433,7 @@ public final class ScriptValidator {
                 }
                 case "enum" -> {
                     if (!isString(v) || !def.enumValues().contains(v.getAsString())) {
-                        issues.add(fp + " 取值非法: " + v + "（" + type + " 只接受 "
+                        issues.add(fp + " 取值非法: " + v + "（" + label + " 只接受 "
                                 + enumLabel(def.enumValues()) + "）");
                     }
                 }
@@ -2636,12 +2637,6 @@ public final class ScriptValidator {
 
     private static boolean isKnownType(String type) {
         return TrackRegistry.resolve(type) != null;
-    }
-
-    private static void requireString(JsonObject obj, String path, String key, List<String> issues) {
-        if (!obj.has(key) || obj.get(key).getAsString().isEmpty()) {
-            issues.add(path + "." + key + " 缺失");
-        }
     }
 
     /**
