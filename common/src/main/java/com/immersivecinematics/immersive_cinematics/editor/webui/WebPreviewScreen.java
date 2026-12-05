@@ -1,7 +1,6 @@
 package com.immersivecinematics.immersive_cinematics.editor.webui;
 
 import com.immersivecinematics.immersive_cinematics.api.editor.EditorMode;
-import com.immersivecinematics.immersive_cinematics.camera.CameraManager;
 import com.immersivecinematics.immersive_cinematics.control.CinematicKeyBindings;
 import com.immersivecinematics.immersive_cinematics.control.FlightModeManager;
 import com.immersivecinematics.immersive_cinematics.editor.EditorManager;
@@ -69,16 +68,9 @@ public class WebPreviewScreen extends Screen {
         if (!EditorManager.INSTANCE.isEnabled()) return;
         minecraft.renderBuffers().bufferSource().endBatch();
 
-        // 只有「编辑器播放已激活且暂停」才停流；普通游戏画面与飞控模式都要持续出画面。
-        // setPaused 同值幂等：每帧调用，靠内部早退保持零成本。
-        PreviewStreamer streamer = PreviewStreamer.INSTANCE;
-        boolean paused = !FlightModeManager.INSTANCE.isActive()
-                && CameraManager.INSTANCE.isEditorPlayback()
-                && CameraManager.INSTANCE.isEditorPaused();
-        streamer.setPaused(paused);
-
-        // 统计推送（内部 1s 节流）：preview.stats + 限频日志
-        streamer.tick(minecraft);
+        // WebSocket 会话连接期间持续出画面，播放暂停、停止、定位或没有脚本都不影响预览流。
+        // 统计推送内部按 1s 节流：preview.stats + 限频日志。
+        PreviewStreamer.INSTANCE.tick(minecraft);
 
         // 核心双向通信：按 50ms 节流把真实播放器时间/播放状态推给外部编辑器。
         // 没有这个，前端只能收到画面，永远不知道脚本是否在播放、播到哪。

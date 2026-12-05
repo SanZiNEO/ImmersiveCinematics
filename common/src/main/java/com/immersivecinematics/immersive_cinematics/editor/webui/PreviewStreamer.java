@@ -19,12 +19,16 @@ import java.util.concurrent.Executors;
 /**
  * 编辑器预览流：捕获帧 → 每会话 H.264 编码（ffmpeg 不可用/失败时回退原始 RGBA）→ 会话发送队列。
  *
- * <p>线程模型：{@link #onFrame}、{@link #needsFrame}、{@link #setPaused}、{@link #tick}
- * 在渲染线程；{@link #onEndpointAttached} / {@link #onEndpointDetached} 在 WebSocket 网络线程。共享状态用并发容器 +
+ * <p>线程模型：{@link #onFrame}、{@link #needsFrame}、{@link #tick} 在渲染线程；
+ * {@link #onEndpointAttached} / {@link #onEndpointDetached} 在 WebSocket 网络线程。共享状态用并发容器 +
  * 每会话同步块保护。</p>
  *
- * <p>捕获由 {@link CaptureHub} 统一调度：本类只声明是否需要帧与期望规格，帧率节流在
- * {@link #needsFrame} 完成，导出期间 hub 的覆盖规格会让预览自动跟随导出尺寸/帧率。</p>
+ * <p>捕获由 {@link CaptureHub} 统一调度：本类只声明是否需要帧与期望规格，发送帧率节流在
+ * {@link SessionStream#submit} 完成，导出期间 hub 的覆盖规格会让预览自动跟随导出尺寸/帧率。</p>
+ *
+ * <p>只要 WebUI 服务在运行且存在已认证的 WebSocket 会话，就持续采集、编码并发送当前游戏画面。
+ * 编辑器播放暂停、停止、定位以及脚本是否存在都不改变供帧条件。发送端按预览帧率节流，队列满时
+ * 丢旧帧，渲染线程不会阻塞在编码或网络写上。</p>
  *
  * <p>每个会话独立：编码器（独立 ffmpeg 进程）、RGBA 回退标志、相对该会话首帧的 PTS 基准。
  * 编码器失败只影响本会话，其他会话与渲染线程不受影响。</p>
@@ -36,15 +40,6 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
 
     /** 统计推送间隔（ms）：1s 一次。 */
     private static final long STATS_INTERVAL_MS = 1000L;
-
-    /**
-     * 暂停刷新的帧预算上限。
-     *
-     * <p>为什么不是 1 帧：AU 切分以 AUD 为边界，单帧的 AU 要等**下一个** AUD 才被输出；同时
-     * 编码器输入队列容量只有 1，ffmpeg 启动慢时连续提交会被挤掉。因此刷新期间持续供帧，
-     * 直到每个会话都**真正产出了一帧**（H.264 以 AU 回调为准，RGBA 以入队为准）或预算耗尽。</p>
-     */
-    private static final int PAUSED_REFRESH_FRAME_BUDGET = 20;
 
     private static final String LOG_CATEGORY = "WebUI";
 
@@ -64,12 +59,6 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
     private final Map<WebSocketSession, SessionStream> sessions = new ConcurrentHashMap<>();
 
     private final PreviewConfig config = PreviewConfig.fixed();
-
-    /** 预览暂停（编辑器播放已激活且处于暂停）：不捕获、不编码，帧直接释放。 */
-    private volatile boolean paused;
-
-    /** 暂停期间的待发刷新帧数（见 {@link #PAUSED_REFRESH_FRAME_BUDGET}）。 */
-    private volatile int pausedRefreshFrames;
 
     private long lastStatsMs;
 
@@ -92,7 +81,7 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
     /**
      * 本帧是否需要捕获（渲染线程，禁止阻塞/分配）。
      *
-     * <p>服务在跑且有客户端是前提；暂停时只供刷新帧；未暂停时每帧都采（采样无上限），
+     * <p>服务在跑且有客户端就每帧都采（采样无上限），与播放、定位和脚本状态无关；
      * 发送节流在 {@link SessionStream#submitLocked} 按预览帧率执行。</p>
      */
     @Override
@@ -100,10 +89,7 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
         if (!WebEditorServer.INSTANCE.isRunning() || !WebEditorServer.INSTANCE.hasClients()) {
             return false;
         }
-        if (paused) {
-            return pausedRefreshFrames > 0;
-        }
-        // 采样无上限：未暂停时每帧都交给 hub；发送节流在 submitLocked 按预览 fps 做。
+        // 采样无上限：每帧都交给 hub；发送节流在 submitLocked 按预览 fps 做。
         return true;
     }
 
@@ -122,72 +108,29 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
     }
 
     /**
-     * 请求刷新画面（seek / pushScript / setCamera 后调用）。
+     * 请求刷新画面（seek / pushScript / setCamera 后调用的兼容入口）。
      *
-     * <p>未暂停时帧流本来就在跑，置位由下一帧消费，不会产生额外语义；暂停时持续供帧，
-     * 直到每个会话都真正产出一帧（见 {@link #PAUSED_REFRESH_FRAME_BUDGET}），然后回到暂停。
-     * 本暂停周期的第一个刷新帧会新建编码器（首帧 IDR），同一周期后续刷新复用同一进程。</p>
+     * <p>会话连接期间帧流持续运行，新的播放头或机位会在下一帧自然带上，因此这里无需额外
+     * 供帧，也不会关闭或重建编码器。</p>
      */
     public void requestFrame() {
-        pausedRefreshFrames = PAUSED_REFRESH_FRAME_BUDGET;
-        for (SessionStream stream : sessions.values()) {
-            stream.beginRefresh();
-        }
+        // 持续流已覆盖刷新语义；保留空实现供现有播放适配器与 WebUI 调用点使用。
     }
 
     /**
      * 捕获层回调（渲染线程）：传入的这份引用归消费者所有，本方法必须恰好释放一次。
      *
-     * <p>暂停时只放行刷新帧：每个会话产出过一次后立即停止供帧，其余情况直接丢弃；
-     * 未暂停时把帧交给各会话（每个会话 retain 一份，{@link SessionStream#submit} 接管并释放）。</p>
+     * <p>把帧交给各会话（每个会话 retain 一份，{@link SessionStream#submit} 接管并释放）。</p>
      */
     @Override
     public void onFrame(CapturedFrame frame) {
         if (frame == null) return;
         try {
-            if (paused) {
-                if (pausedRefreshFrames <= 0) {
-                    return;
-                }
-                pausedRefreshFrames--;
-                boolean allSatisfied = true;
-                for (SessionStream stream : sessions.values()) {
-                    stream.submitRefreshFrame(frame.retain());
-                    allSatisfied &= stream.refreshSatisfied();
-                }
-                if (allSatisfied) {
-                    pausedRefreshFrames = 0;
-                }
-                return;
-            }
-            pausedRefreshFrames = 0;
             for (SessionStream stream : sessions.values()) {
                 stream.submit(frame.retain());
             }
         } finally {
             frame.release();
-        }
-    }
-
-    /**
-     * 暂停/恢复预览。
-     *
-     * <p>暂停：关闭全部会话编码器（清空编码输入队列，已入队帧释放）。
-     * 恢复：清空各会话回退标志并丢弃编码器，下一帧用新进程重建，首帧即 IDR。</p>
-     */
-    public void setPaused(boolean value) {
-        if (paused == value) return;
-        paused = value;
-        if (!value) {
-            // 恢复播放：丢弃暂停期间未消费的刷新帧，编码器按新进程重建（首帧 IDR）
-            pausedRefreshFrames = 0;
-        }
-        for (SessionStream stream : sessions.values()) {
-            if (value) {
-                stream.shutdownEncoder();
-            } else {
-                stream.resetForResume();
-            }
         }
     }
 
@@ -284,17 +227,11 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
         /** 编码器帧率（固定为预览配置帧率）。 */
         private int encoderFps;
 
-        /** 编码不可用/失败后固定走原始 RGBA，直到恢复播放或改配置。 */
+        /** 编码不可用/失败后固定走原始 RGBA，直到会话结束或捕获配置变更。 */
         private boolean rgbaFallback;
 
         /** 会话已关闭：不再提交、不再入队。 */
         private boolean closed;
-
-        /** 本会话真正产出的帧数：H.264 = AU 回调，RGBA = 成功入队。 */
-        private long producedFrames;
-
-        /** 刷新开始时的 {@link #producedFrames} 快照；{@code -1} = 当前没有待确认的刷新。 */
-        private long refreshMarker = -1L;
 
         /** 该会话首帧 PTS（RGBA 帧头用）；-1 = 尚未提交。 */
         private long basePtsNanos = -1L;
@@ -317,34 +254,19 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
 
         /** 渲染线程：提交一帧（所有权转移给本方法，内部保证恰好释放一次）。 */
         synchronized void submit(CapturedFrame frame) {
-            submitLocked(frame, false);
-        }
-
-        /**
-         * 暂停刷新：由 {@link #onFrame} 的刷新预算驱动，与常规提交走同一路径。
-         * 编码器为空（本暂停周期首帧 / 上次失败后）时由 {@link #ensureEncoder} 新建，首帧即 IDR；
-         * 已有编码器则复用，PTS 保持单调。
-         */
-        synchronized void submitRefreshFrame(CapturedFrame frame) {
-            submitLocked(frame, true);
-        }
-
-        private void submitLocked(CapturedFrame frame, boolean force) {
             boolean handedOff = false;
             try {
                 if (closed || session.isClosed()) {
                     return;
                 }
-                // 采样无上限；发送/编码节流在消费者侧按预览 fps 做（force = 暂停刷新，不节流）。
-                if (!force) {
-                    long now = System.nanoTime();
-                    long intervalNanos = 1_000_000_000L / Math.max(1, config.fps());
-                    if (lastSubmitNanos != 0L && now - lastSubmitNanos < intervalNanos) {
-                        inputDropped++;
-                        return;
-                    }
-                    lastSubmitNanos = now;
+                // 采样无上限；发送/编码节流在消费者侧按预览 fps 做。
+                long now = System.nanoTime();
+                long intervalNanos = 1_000_000_000L / Math.max(1, config.fps());
+                if (lastSubmitNanos != 0L && now - lastSubmitNanos < intervalNanos) {
+                    inputDropped++;
+                    return;
                 }
+                lastSubmitNanos = now;
                 if (basePtsNanos < 0L) {
                     basePtsNanos = frame.ptsNanos();
                 }
@@ -383,9 +305,7 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
                     frame.width(),
                     frame.height(),
                     frame.rgba());
-            if (session.enqueueFrame(payload)) {
-                producedFrames++;
-            }
+            session.enqueueFrame(payload);
         }
 
         /** 需要时创建编码器；返回 {@code null} 表示本帧走 RGBA。 */
@@ -419,7 +339,7 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
                         (keyframe, frameId, ptsMicros, annexB) ->
                                 onAu(keyframe, frameId, ptsMicros, annexB, width, height, offsetMicros));
                 if (created.isFailed()) {
-                    // 进程起不来：本帧不能丢（暂停刷新时可能没有下一帧），立即改走 RGBA
+                    // 进程起不来：本帧立即改走 RGBA，后续帧同样走回退路径
                     ENCODER_CLOSER.execute(created::close);
                     encoder = null;
                     rgbaFallback = true;
@@ -471,19 +391,7 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
                     width,
                     height,
                     annexB);
-            if (session.enqueueFrame(payload)) {
-                producedFrames++;
-            }
-        }
-
-        /** 刷新开始：记录产出基线（渲染线程 / 主线程调用）。 */
-        synchronized void beginRefresh() {
-            refreshMarker = producedFrames;
-        }
-
-        /** 本轮刷新是否已经真正产出一帧（H.264 等 AU 回调，RGBA 等入队）。 */
-        synchronized boolean refreshSatisfied() {
-            return refreshMarker < 0L || producedFrames != refreshMarker;
+            session.enqueueFrame(payload);
         }
 
         /** 关闭编码器并标记本会话走 RGBA（锁内调用）。 */
@@ -496,17 +404,6 @@ public final class PreviewStreamer implements CaptureHub.Consumer {
                 }
             }
             rgbaFallback = true;
-        }
-
-        /** 暂停：关闭编码器并清空编码输入队列（回退标志保留，恢复播放时才重试编码）。 */
-        synchronized void shutdownEncoder() {
-            closeEncoderLocked();
-        }
-
-        /** 恢复播放：重建编码器（下一帧首帧 IDR），重新允许编码尝试。 */
-        synchronized void resetForResume() {
-            closeEncoderLocked();
-            rgbaFallback = false;
         }
 
         /** 配置变更：尺寸/帧率可能都变了，编码器下一帧按新参数重建。 */
