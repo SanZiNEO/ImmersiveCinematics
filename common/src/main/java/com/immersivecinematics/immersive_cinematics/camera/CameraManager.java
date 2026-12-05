@@ -187,6 +187,11 @@ public class CameraManager implements CameraApi, PlaybackApi {
     /** 编辑器停止：编辑器播放激活时播放头归零并保持激活，否则走游戏内停止。 */
     public void stop() { previewChannel.stop(); }
     public void exitPreview() { previewChannel.exitPreview(); }
+    /**
+     * 失效当前编辑器脚本与实例（文档切换 / 所属连接注销）。
+     * 只作用于编辑器通道，游戏实例与共享时钟保持原样。
+     */
+    public void discardEditorScript() { previewChannel.discardEditorScript(); }
     public void setPreviewDirectControl(boolean on) { previewChannel.setPreviewDirectControl(on); }
     /** 编辑器拖拽直控是否生效（轨道写入据此跳过）。 */
     public boolean isPreviewDirectControl() { return previewChannel.isPreviewDirectControl(); }

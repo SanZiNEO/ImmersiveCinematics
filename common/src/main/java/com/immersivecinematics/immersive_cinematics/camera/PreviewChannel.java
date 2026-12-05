@@ -113,6 +113,25 @@ final class PreviewChannel {
     }
 
     /**
+     * 失效编辑器脚本与实例：文档切换、所属连接注销时调用。
+     *
+     * <p>只处理编辑器通道，游戏实例与共享时钟不受影响。播放头归零，下次推送按新文档重新缓存；
+     * 播放实例经由生命周期精确退出，不触发待接播与播放队列。</p>
+     */
+    void discardEditorScript() {
+        PlaybackInstance instance = previewInstance;
+        previewInstance = null;
+        previewScript = null;
+        deactivateChannel();
+        previewClock.seek(0.0);
+        previewDirectControl = false;
+        previewInitialized = false;
+        if (instance != null) {
+            lifecycle.deactivateNow(instance);
+        }
+    }
+
+    /**
      * 编辑器推送脚本（编辑即预览）：解析并缓存，编辑器播放激活时同步到编辑器实例。
      * 编辑器实例不存在则新建；存在则增量替换数据（零重建零重启）。通道未激活时只缓存脚本。
      *

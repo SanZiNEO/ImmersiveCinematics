@@ -15,6 +15,7 @@ import com.immersivecinematics.immersive_cinematics.trigger.network.C2SScriptSav
 import com.immersivecinematics.immersive_cinematics.trigger.network.NetworkHandler;
 import net.minecraft.client.Minecraft;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.TreeSet;
 
@@ -29,6 +30,9 @@ import java.util.TreeSet;
  * 宿主未装配或编辑器总开关关闭时，所有消息静默丢弃。</p>
  */
 public final class WebEditorApi {
+
+    /** JavaScript 安全整数上限：修订号跨 WebSocket 传输时不得丢失精度。 */
+    private static final BigDecimal MAX_SAFE_REVISION = BigDecimal.valueOf(9007199254740991L);
 
     private WebEditorApi() {
     }
@@ -67,15 +71,15 @@ public final class WebEditorApi {
                 }
                 case "editor.play" -> {
                     System.out.println("[IC-WebUI-Backend] play");
-                    handlePlay(host, endpoint, id);
+                    handlePlay(host, endpoint, data, id);
                 }
                 case "editor.pause" -> {
                     System.out.println("[IC-WebUI-Backend] pause");
-                    handlePause(host, endpoint, id);
+                    handlePause(host, endpoint, data, id);
                 }
                 case "editor.stop" -> {
                     System.out.println("[IC-WebUI-Backend] stop");
-                    handleStop(host, endpoint, id);
+                    handleStop(host, endpoint, data, id);
                 }
                 case "editor.setCamera" -> handleSetCamera(host, endpoint, data, id);
                 case "editor.previewConfig" -> handlePreviewConfig(endpoint, id);
@@ -263,6 +267,11 @@ public final class WebEditorApi {
     }
 
     private static void applySeek(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        String identityReason = actionIdentityRejectReason(host, data);
+        if (identityReason != null) {
+            sendAck(endpoint, id, "seek", false, identityReason);
+            return;
+        }
         JsonElement time = data.get("time");
         if (time == null || !time.isJsonPrimitive() || !time.getAsJsonPrimitive().isNumber()) {
             sendAck(endpoint, id, "seek", false, "missing time");
@@ -278,20 +287,35 @@ public final class WebEditorApi {
         sendAck(endpoint, id, "seek", true, null);
     }
 
-    private static void handlePlay(EditorHostApi host, EditorEndpoint endpoint, String id) {
+    private static void handlePlay(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        String identityReason = actionIdentityRejectReason(host, data);
+        if (identityReason != null) {
+            sendAck(endpoint, id, "play", false, identityReason);
+            return;
+        }
         host.playback().play();
         pushPlaybackState();
         boolean ok = host.playback().isPlaying();
         sendAck(endpoint, id, "play", ok, ok ? null : "playback not started");
     }
 
-    private static void handlePause(EditorHostApi host, EditorEndpoint endpoint, String id) {
+    private static void handlePause(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        String identityReason = actionIdentityRejectReason(host, data);
+        if (identityReason != null) {
+            sendAck(endpoint, id, "pause", false, identityReason);
+            return;
+        }
         host.playback().pause();
         pushPlaybackState();
         sendAck(endpoint, id, "pause", true, null);
     }
 
-    private static void handleStop(EditorHostApi host, EditorEndpoint endpoint, String id) {
+    private static void handleStop(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        String identityReason = actionIdentityRejectReason(host, data);
+        if (identityReason != null) {
+            sendAck(endpoint, id, "stop", false, identityReason);
+            return;
+        }
         host.playback().stop();
         pushPlaybackState();
         sendAck(endpoint, id, "stop", true, null);
@@ -332,6 +356,10 @@ public final class WebEditorApi {
     }
 
     private static void handlePushScript(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        if (hasPushDocumentContract(data)) {
+            handleDocumentPushScript(host, endpoint, data, id);
+            return;
+        }
         JsonElement script = data.get("script");
         if (script == null || !script.isJsonPrimitive() || !script.getAsJsonPrimitive().isString()) {
             sendAck(endpoint, id, "pushScript", false, "missing script");
@@ -344,6 +372,103 @@ public final class WebEditorApi {
         // 首次加载/新建由前端显式发送 editor.seek(0) 完成定位。
         pushPlaybackState();
         sendAck(endpoint, id, "pushScript", result.ok(), result.reason(), result.issues());
+    }
+
+    /**
+     * 带文档身份的推送：只有 WebSocket WebUI 客户端会发送这三个字段。
+     * 旧协议与 AUI 的 {@link com.immersivecinematics.immersive_cinematics.api.editor.EditorPlaybackControl#pushScript(String)}
+     * 仍走原路径。
+     */
+    private static void handleDocumentPushScript(EditorHostApi host, EditorEndpoint endpoint,
+                                                 JsonObject data, String id) {
+        String documentId = stringField(data, "documentId");
+        Long revision = readRevision(data);
+        String mode = stringField(data, "mode");
+        String script = stringField(data, "script");
+
+        if (documentId == null || documentId.isBlank()) {
+            sendPushAck(endpoint, id, EditorPushResult.failure(List.of(), "invalid documentId"),
+                    documentId, revision);
+            return;
+        }
+        if (revision == null) {
+            sendPushAck(endpoint, id, EditorPushResult.failure(List.of(), "invalid revision"),
+                    documentId, null);
+            return;
+        }
+        if (!"replace".equals(mode) && !"update".equals(mode)) {
+            sendPushAck(endpoint, id, EditorPushResult.failure(List.of(), "invalid mode"),
+                    documentId, revision);
+            return;
+        }
+
+        if (script != null) {
+            System.out.println("[IC-WebUI-Backend] pushScript doc=" + documentId
+                    + " rev=" + revision + " mode=" + mode + " len=" + script.length());
+        }
+        if (!(host.playback() instanceof EditorPlaybackAdapter adapter)) {
+            sendPushAck(endpoint, id,
+                    EditorPushResult.failure(List.of(), "document contract unsupported"),
+                    documentId, revision);
+            return;
+        }
+        EditorPushResult result = adapter.pushDocument(
+                documentId, revision, mode, script, endpoint.endpointId());
+        pushPlaybackState();
+        sendPushAck(endpoint, id, result, documentId, revision);
+    }
+
+    /** 带身份的 seek/play/pause/stop 必须先与当前活跃文档及其修订完全一致。 */
+    private static String actionIdentityRejectReason(EditorHostApi host, JsonObject data) {
+        if (!hasActionIdentity(data)) return null;
+        String documentId = stringField(data, "documentId");
+        Long revision = readRevision(data);
+        if (documentId == null || documentId.isBlank()) {
+            return "invalid documentId";
+        }
+        if (revision == null) {
+            return "invalid revision";
+        }
+        if (!(host.playback() instanceof EditorPlaybackAdapter adapter)) {
+            return "document contract unsupported";
+        }
+        return adapter.actionRejectReason(documentId, revision);
+    }
+
+    private static boolean hasPushDocumentContract(JsonObject data) {
+        return data.has("documentId") || data.has("revision") || data.has("mode");
+    }
+
+    private static boolean hasActionIdentity(JsonObject data) {
+        return data.has("documentId") || data.has("revision");
+    }
+
+    private static String stringField(JsonObject data, String name) {
+        JsonElement value = data.get(name);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            return null;
+        }
+        return value.getAsString();
+    }
+
+    /**
+     * 修订号必须是 JavaScript 安全整数范围内的非负整数；小数、字符串、负数与超限值一律拒绝。
+     */
+    private static Long readRevision(JsonObject data) {
+        JsonElement value = data.get("revision");
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+            return null;
+        }
+        try {
+            BigDecimal revision = value.getAsBigDecimal();
+            if (revision.signum() < 0) return null;
+            BigDecimal normalized = revision.stripTrailingZeros();
+            if (normalized.scale() > 0) return null;
+            if (normalized.compareTo(MAX_SAFE_REVISION) > 0) return null;
+            return normalized.longValueExact();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private static void applyEnterFlightMode(EditorHostApi host, EditorEndpoint endpoint,
@@ -410,6 +535,25 @@ public final class WebEditorApi {
         if (issues != null && !issues.isEmpty()) {
             JsonArray arr = new JsonArray();
             for (String issue : issues) arr.add(issue);
+            data.add("issues", arr);
+        }
+        endpoint.sendCritical(wrap("editor.ack", data, id));
+    }
+
+    /**
+     * 带文档身份的 pushScript 回执：始终回显可解析的文档 id 与修订，失败仍带同一次请求的身份。
+     */
+    private static void sendPushAck(EditorEndpoint endpoint, String id, EditorPushResult result,
+                                    String documentId, Long revision) {
+        JsonObject data = new JsonObject();
+        data.addProperty("op", "pushScript");
+        data.addProperty("ok", result.ok());
+        data.addProperty("documentId", documentId == null ? "" : documentId);
+        if (revision != null) data.addProperty("revision", revision);
+        if (result.reason() != null) data.addProperty("reason", result.reason());
+        if (!result.issues().isEmpty()) {
+            JsonArray arr = new JsonArray();
+            for (String issue : result.issues()) arr.add(issue);
             data.add("issues", arr);
         }
         endpoint.sendCritical(wrap("editor.ack", data, id));

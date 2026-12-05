@@ -62,6 +62,7 @@ public final class EditorManager implements EditorHostApi {
                 endpoint -> {
                     PreviewStreamer.INSTANCE.onEndpointDetached(endpoint);
                     flight.revokeOwner(endpoint.endpointId());
+                    playback.onEndpointDetached(endpoint.endpointId());
                 });
     }
 
@@ -106,6 +107,7 @@ public final class EditorManager implements EditorHostApi {
         WebEditorServer.INSTANCE.stop();
         PreviewStreamer.INSTANCE.close();
         sessionRegistry.clear();
+        playback.resetDocumentSync();
         webUiSessionActive = false;
     }
 
