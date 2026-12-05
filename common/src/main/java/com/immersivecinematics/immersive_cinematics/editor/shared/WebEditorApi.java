@@ -8,6 +8,7 @@ import com.immersivecinematics.immersive_cinematics.api.editor.EditorCommandAck;
 import com.immersivecinematics.immersive_cinematics.api.editor.EditorEndpoint;
 import com.immersivecinematics.immersive_cinematics.api.editor.EditorHostApi;
 import com.immersivecinematics.immersive_cinematics.api.editor.EditorPushResult;
+import com.immersivecinematics.immersive_cinematics.editor.webui.WebRegistryPackets;
 import com.immersivecinematics.immersive_cinematics.script.ScriptValidator;
 import com.immersivecinematics.immersive_cinematics.script.schema.SchemaExporter;
 import com.immersivecinematics.immersive_cinematics.trigger.network.C2SScriptSavedPacket;
@@ -56,6 +57,7 @@ public final class WebEditorApi {
                 case "script.validate" -> handleScriptValidate(endpoint, data, id);
                 case "registry.query" -> handleRegistryQuery(endpoint, data, id);
                 case "registry.get" -> handleRegistryGet(endpoint, data, id);
+                case "world.nearbyEntities" -> WebRegistryPackets.handleNearbyEntities(endpoint, data, id);
                 case "schema.get" -> handleSchemaGet(endpoint, id);
                 case "script.graph" -> handleScriptGraph(endpoint, id);
                 case "resource.list" -> handleResourceList(endpoint, data, id);
@@ -100,6 +102,7 @@ public final class WebEditorApi {
         data.addProperty("schemaHash", host.schemaHash());
         data.addProperty("scriptRoot", ScriptFileService.scriptRootDisplay());
         endpoint.sendCritical(wrap("hello_ack", data, ""));
+        WebRegistryPackets.sendSnapshot(endpoint);
     }
 
     private static void handleScriptList(EditorEndpoint endpoint, String id) {

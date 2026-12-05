@@ -10,8 +10,10 @@ import net.minecraft.resources.ResourceLocation;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * WebUI 注册表/自动补全数据源。
@@ -23,8 +25,6 @@ public final class RegistryService {
 
     private static final int DEFAULT_LIMIT = 50;
     private static final int MAX_LIMIT = 500;
-
-    private static List<String> advancementIds;
 
     private RegistryService() {
     }
@@ -66,6 +66,28 @@ public final class RegistryService {
         return query(kind, "", 500);
     }
 
+    /**
+     * WebUI 注册表快照全量读取：返回完整、排序、去重的 id 列表，不应用查询上限。
+     *
+     * <p>返回 {@code null} 表示该类别当前没有可用数据源（快照省略该键）；返回空列表表示
+     * 数据源可用但当前没有条目（快照保留空数组）。动态注册表/进度只读当前连接与世界，
+     * 不缓存失败结果。</p>
+     */
+    public static List<String> allForSnapshot(String kind) {
+        if (kind == null) return null;
+        return switch (kind.toLowerCase(Locale.ROOT)) {
+            case "item" -> snapshotStatic(BuiltInRegistries.ITEM.keySet());
+            case "block" -> snapshotStatic(BuiltInRegistries.BLOCK.keySet());
+            case "entity", "entity_type" -> snapshotStatic(BuiltInRegistries.ENTITY_TYPE.keySet());
+            case "sound" -> snapshotStatic(BuiltInRegistries.SOUND_EVENT.keySet());
+            case "biome" -> snapshotDynamic(Registries.BIOME);
+            case "dimension" -> snapshotDimensions();
+            case "structure" -> snapshotDynamic(Registries.STRUCTURE);
+            case "advancement" -> snapshotAdvancements();
+            default -> null;
+        };
+    }
+
     // ── 内部数据源 ──────────────────────────────────────────────
 
     private static List<String> targetKeys() {
@@ -98,22 +120,55 @@ public final class RegistryService {
         }
     }
 
-    private static List<String> advancementIds() {
-        if (advancementIds != null) return advancementIds;
+    private static List<String> snapshotStatic(Set<ResourceLocation> keys) {
+        return sortedDistinct(keys.stream().map(ResourceLocation::toString));
+    }
+
+    private static List<String> snapshotDynamic(ResourceKey<? extends Registry<?>> registryKey) {
         try {
-            var conn = Minecraft.getInstance().getConnection();
-            if (conn == null) return List.of();
-            var adv = conn.getAdvancements();
-            var field = adv.getClass().getDeclaredField("advancements");
-            field.setAccessible(true);
-            java.util.Map<?, ?> map = (java.util.Map<?, ?>) field.get(adv);
-            advancementIds = map.keySet().stream()
-                    .map(Object::toString)
-                    .sorted()
-                    .collect(Collectors.toList());
+            Minecraft mc = Minecraft.getInstance();
+            if (mc == null || mc.level == null) return null;
+            var reg = mc.level.registryAccess().registry(registryKey).orElse(null);
+            if (reg == null) return null;
+            return sortedDistinct(reg.keySet().stream().map(ResourceLocation::toString));
         } catch (Exception e) {
-            advancementIds = List.of();
+            return null;
         }
-        return advancementIds;
+    }
+
+    /** 当前连接登录包登记的已知维度；无连接 = 数据源不可用。 */
+    private static List<String> snapshotDimensions() {
+        try {
+            var connection = Minecraft.getInstance().getConnection();
+            if (connection == null) return null;
+            return sortedDistinct(connection.levels().stream()
+                    .map(key -> key.location().toString()));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 当前连接的进度列表；无连接或读取失败 = 数据源不可用，不做跨世界缓存。 */
+    private static List<String> snapshotAdvancements() {
+        try {
+            var connection = Minecraft.getInstance().getConnection();
+            if (connection == null) return null;
+            var advancements = connection.getAdvancements()
+                    .getAdvancements()
+                    .getAllAdvancements();
+            return sortedDistinct(advancements.stream().map(advancement ->
+                    advancement.getId().toString()));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static List<String> sortedDistinct(Stream<String> ids) {
+        return ids.distinct().sorted().collect(Collectors.toList());
+    }
+
+    private static List<String> advancementIds() {
+        List<String> ids = snapshotAdvancements();
+        return ids == null ? List.of() : ids;
     }
 }
