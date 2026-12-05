@@ -6,6 +6,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -43,7 +44,7 @@ public final class RegistryService {
             case "target" -> targetKeys();
             case "biome" -> dynamicRegistryKeys(Registries.BIOME);
             case "dimension", "from_dimension" -> dynamicRegistryKeys(Registries.DIMENSION);
-            case "structure" -> dynamicRegistryKeys(Registries.STRUCTURE);
+            case "structure" -> structureIds();
             case "advancement" -> advancementIds();
             case "stage", "gamestage" -> List.of();
             default -> List.of();
@@ -82,7 +83,7 @@ public final class RegistryService {
             case "sound" -> snapshotStatic(BuiltInRegistries.SOUND_EVENT.keySet());
             case "biome" -> snapshotDynamic(Registries.BIOME);
             case "dimension" -> snapshotDimensions();
-            case "structure" -> snapshotDynamic(Registries.STRUCTURE);
+            case "structure" -> snapshotStructures();
             case "advancement" -> snapshotAdvancements();
             default -> null;
         };
@@ -131,6 +132,33 @@ public final class RegistryService {
             var reg = mc.level.registryAccess().registry(registryKey).orElse(null);
             if (reg == null) return null;
             return sortedDistinct(reg.keySet().stream().map(ResourceLocation::toString));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 当前集成服务器的世界结构注册表；专服客户端没有真实结构数据源，返回空（查询路径）。
+     *
+     * <p>只在客户端主线程读取；集成服务器的 {@code registryAccess()} 是不可变快照，
+     * 不触碰可变的服务端世界状态。</p>
+     */
+    private static List<String> structureIds() {
+        List<String> ids = snapshotStructures();
+        return ids == null ? List.of() : ids;
+    }
+
+    /**
+     * 当前集成服务器的世界结构注册表；无集成服务器 / 注册表不可用时返回 {@code null}，
+     * 让快照保留“缺数据源就省略结构键”的语义。不做任何内置结构猜测。
+     */
+    private static List<String> snapshotStructures() {
+        try {
+            MinecraftServer server = Minecraft.getInstance().getSingleplayerServer();
+            if (server == null) return null;
+            var registry = server.registryAccess().registry(Registries.STRUCTURE).orElse(null);
+            if (registry == null) return null;
+            return sortedDistinct(registry.keySet().stream().map(ResourceLocation::toString));
         } catch (Exception e) {
             return null;
         }
