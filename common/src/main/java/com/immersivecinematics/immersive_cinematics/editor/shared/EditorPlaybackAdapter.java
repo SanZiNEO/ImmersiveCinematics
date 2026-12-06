@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 编辑器播放控制适配器：把 {@link EditorPlaybackControl} 转发到 {@link CameraManager}
@@ -34,6 +35,7 @@ public final class EditorPlaybackAdapter implements EditorPlaybackControl {
         if (result.ok()) {
             // 旧协议 / AUI 推送改变了编辑器内容，不再属于任何一个带身份的活跃文档。
             activeDocument = null;
+            CameraManager.INSTANCE.leaveEditorClock();
         }
         EditorRuntime.requestPreviewFrame();
         return result;
@@ -115,6 +117,20 @@ public final class EditorPlaybackAdapter implements EditorPlaybackControl {
     }
 
     /**
+     * 当前活跃文档与端点是否匹配。
+     *
+     * <p>只用于高频时钟跟随和终止的所有权隔离。这里不比较 revision、不修改文档身份，
+     * 同一文档热更新的 ACK 往返期间仍保持控制权；普通操作继续走
+     * {@link #actionRejectReason(String, long)} 的完整身份 / revision 校验。</p>
+     */
+    public boolean ownsActiveDocument(String documentId, String endpointId) {
+        ActiveDocument current = activeDocument;
+        return current != null
+                && Objects.equals(current.documentId(), documentId)
+                && Objects.equals(current.endpointId(), endpointId);
+    }
+
+    /**
      * 端点移除：仅在它仍是当前文档所属端点时失效编辑器通道。
      *
      * <p>注销回调可能来自网络线程，游戏状态改动统一切到主线程；执行时再复查端点，
@@ -159,6 +175,29 @@ public final class EditorPlaybackAdapter implements EditorPlaybackControl {
         CameraManager.INSTANCE.resume();
     }
 
+    /** 从 WebUI 编辑器权威时钟启动 / 恢复播放。 */
+    public boolean playFromEditorClock(double start) {
+        boolean started = CameraManager.INSTANCE.playFromEditorClock(start);
+        if (started) {
+            EditorRuntime.requestPreviewFrame();
+        }
+        return started;
+    }
+
+    /** 跟随 WebUI 编辑器权威时钟；高频调用不请求额外预览帧。 */
+    public void syncEditorTime(double seconds) {
+        CameraManager.INSTANCE.syncEditorTime(seconds);
+    }
+
+    /** 在 WebUI 指定时间暂停；成功定位到有效实例后才渲染一次终点画面。 */
+    public boolean pauseAtEditorTime(double seconds) {
+        boolean paused = CameraManager.INSTANCE.pauseAtEditorTime(seconds);
+        if (paused) {
+            EditorRuntime.requestPreviewFrame();
+        }
+        return paused;
+    }
+
     @Override
     public void pause() {
         CameraManager.INSTANCE.pause();
@@ -182,7 +221,7 @@ public final class EditorPlaybackAdapter implements EditorPlaybackControl {
 
     @Override
     public boolean isPlaying() {
-        return CameraManager.INSTANCE.isEditorPlayback() && !CameraManager.INSTANCE.isEditorPaused();
+        return CameraManager.INSTANCE.isEditorPlaying();
     }
 
     private record ActiveDocument(String documentId, long revision, String endpointId) {

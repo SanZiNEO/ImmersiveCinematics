@@ -89,9 +89,15 @@ final class FrameDriver {
         // 时钟一：游戏共享虚拟时钟——游戏暂停时冻结（不退出相机画面，继续应用相机/轨道）。
         gameClock.advance(gamePaused, now);
 
-        // 时钟二：编辑器播放头（编辑器实例专用）——暂停 = 冻结在播放头；播放 = 按真实时间推进。
-        previewClock.advance(!(previewChannel.isEditorPlayback() && !previewChannel.isEditorPaused()
-                && previewChannel.previewInstance() != null), now);
+        // 时钟二：编辑器播放头（编辑器实例专用）——内部播放按真实时间推进；
+        // 外部驱动以 WebUI 读数为基准，只做有上限的帧间补齐，避免包率限制视觉位移频率。
+        if (previewChannel.isEditorClockDriven()) {
+            previewChannel.advanceEditorClock(now);
+        } else {
+            boolean freezePreviewClock = !(previewChannel.isEditorPlayback() && !previewChannel.isEditorPaused()
+                    && previewChannel.previewInstance() != null);
+            previewClock.advance(freezePreviewClock, now);
+        }
 
         // 覆盖层动画按真实渲染帧间隔推进（与帧率无关）：
         // 首帧无基准 → 0；上限 0.25s → 暂停 / 卡顿恢复后不一次跳完。
@@ -228,7 +234,9 @@ final class FrameDriver {
                     continue;
                 }
 
-                if (!instance.isStopping() && player.isPlaying() && player.isFinished()) {
+                // 外部编辑器的终点由 WebUI 时钟控制，停在终点时不能走自然结束清理。
+                boolean externalEditorClock = instance.isEditorDriven() && previewChannel.isEditorClockDriven();
+                if (!externalEditorClock && !instance.isStopping() && player.isPlaying() && player.isFinished()) {
                     boolean holdAtEnd = instance.isHoldAtEnd();
                     // 诊断：退出链路（脚本自然结束检查）——elapsed = 脚本播放头，instanceClock = 本实例时钟读数
                     LOGGER.info("NATURAL_END check: playing={} finished=true stopping={} holdAtEnd={} elapsed={} instanceClock={}",

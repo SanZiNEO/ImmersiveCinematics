@@ -5,6 +5,8 @@ import com.immersivecinematics.immersive_cinematics.api.editor.EditorSessionApi;
 import com.immersivecinematics.immersive_cinematics.editor.shared.WebEditorApi;
 import net.minecraft.client.Minecraft;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -20,7 +22,11 @@ import java.util.function.Consumer;
  */
 public final class EditorSessionRegistry implements EditorSessionApi {
 
+    // WebUiClient 固定先序列化 type 字段，其它信封格式走普通路由。
+    private static final String SYNC_TIME_PREFIX = "{\"type\":\"" + WebEditorApi.SYNC_TIME + "\",";
     private final Set<EditorEndpoint> endpoints = ConcurrentHashMap.newKeySet();
+    /** 每个端点最多保留一个连续时间样本；普通消息切断合并范围。 */
+    private final Map<EditorEndpoint, PendingTime> pendingTimes = new HashMap<>();
 
     /** 端点首次登记时的回调（默认空操作，由 {@link EditorManager} 在构造器内安装）。 */
     private volatile Consumer<EditorEndpoint> attachHook = e -> {};
@@ -41,15 +47,51 @@ public final class EditorSessionRegistry implements EditorSessionApi {
 
     @Override
     public void detach(EditorEndpoint endpoint) {
-        if (endpoint != null && endpoints.remove(endpoint)) detachHook.accept(endpoint);
+        if (endpoint == null || !endpoints.remove(endpoint)) return;
+        sealPendingTime(endpoint);
+        detachHook.accept(endpoint);
     }
 
     @Override
     public void handle(String message, EditorEndpoint endpoint) {
         if (endpoint == null) return;
+        if (message != null && message.startsWith(SYNC_TIME_PREFIX)) {
+            enqueueTime(message, endpoint);
+            return;
+        }
+        sealPendingTime(endpoint);
+        Minecraft.getInstance().execute(() -> handleIfAttached(message, endpoint));
+    }
+
+    private void sealPendingTime(EditorEndpoint endpoint) {
+        synchronized (pendingTimes) {
+            pendingTimes.remove(endpoint);
+        }
+    }
+
+    private void enqueueTime(String message, EditorEndpoint endpoint) {
+        PendingTime sample;
+        synchronized (pendingTimes) {
+            PendingTime pending = pendingTimes.get(endpoint);
+            if (pending != null) {
+                pending.message = message;
+                return;
+            }
+            sample = new PendingTime(message);
+            pendingTimes.put(endpoint, sample);
+        }
         Minecraft.getInstance().execute(() -> {
-            if (endpoints.contains(endpoint)) WebEditorApi.handle(message, endpoint);
+            String latest;
+            synchronized (pendingTimes) {
+                pendingTimes.remove(endpoint, sample);
+                latest = sample.message;
+            }
+            handleIfAttached(latest, endpoint);
         });
+    }
+
+    private void handleIfAttached(String message, EditorEndpoint endpoint) {
+        if (endpoints.contains(endpoint)) WebEditorApi.handle(message, endpoint);
     }
 
     /**
@@ -59,5 +101,16 @@ public final class EditorSessionRegistry implements EditorSessionApi {
      */
     public void clear() {
         endpoints.clear();
+        synchronized (pendingTimes) {
+            pendingTimes.clear();
+        }
+    }
+
+    private static final class PendingTime {
+        private String message;
+
+        private PendingTime(String message) {
+            this.message = message;
+        }
     }
 }

@@ -184,6 +184,14 @@ public class CameraManager implements CameraApi, PlaybackApi {
     public void setTime(double seconds) { previewChannel.setTime(seconds); }
     public void resume() { previewChannel.resume(); }
     public void pause() { previewChannel.pause(); }
+    /** 从 WebUI 编辑器时钟启动 / 恢复外部驱动；返回是否已获得有效播放实例。 */
+    public boolean playFromEditorClock(double start) { return previewChannel.playFromEditorClock(start); }
+    /** 跟随 WebUI 编辑器权威时间；连续样本只更新播放头。 */
+    public void syncEditorTime(double seconds) { previewChannel.syncEditorTime(seconds); }
+    /** 在 WebUI 指定时间暂停，并保留外部驱动实例与终点帧；返回是否定位到有效实例。 */
+    public boolean pauseAtEditorTime(double seconds) { return previewChannel.pauseAtEditorTime(seconds); }
+    /** 旧协议 / AUI 接管内容时退出 WebUI 外部时钟跟随。 */
+    public void leaveEditorClock() { previewChannel.leaveEditorClock(); }
     /** 编辑器停止：编辑器播放激活时播放头归零并保持激活，否则走游戏内停止。 */
     public void stop() { previewChannel.stop(); }
     public void exitPreview() { previewChannel.exitPreview(); }
@@ -198,6 +206,8 @@ public class CameraManager implements CameraApi, PlaybackApi {
     /** 是否处于编辑器播放（玩家移动不由玩家输入驱动）。 */
     public boolean isEditorPlayback() { return previewChannel.isEditorPlayback(); }
     public boolean isEditorPaused() { return previewChannel.isEditorPaused(); }
+    /** 编辑器实例是否有效且在播放；无实例时恒为 {@code false}。 */
+    public boolean isEditorPlaying() { return previewChannel.isEditorPlaying(); }
     // ========== 时钟读数 ==========
     /** 游戏共享虚拟时钟读数（秒；游戏实例的时间轴）。 */
     public double getGameTimeSeconds() { return gameClock.seconds(); }

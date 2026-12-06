@@ -31,6 +31,8 @@ import java.util.TreeSet;
  */
 public final class WebEditorApi {
 
+    public static final String SYNC_TIME = "editor.syncTime";
+
     /** JavaScript 安全整数上限：修订号跨 WebSocket 传输时不得丢失精度。 */
     private static final BigDecimal MAX_SAFE_REVISION = BigDecimal.valueOf(9007199254740991L);
 
@@ -49,7 +51,9 @@ public final class WebEditorApi {
             JsonObject data = root.has("data") && root.get("data").isJsonObject()
                     ? root.getAsJsonObject("data") : new JsonObject();
             String id = root.has("id") ? root.get("id").getAsString() : "";
-            System.out.println("[IC-WebUI-Backend] <= " + type + " id=" + id);
+            if (!SYNC_TIME.equals(type)) {
+                System.out.println("[IC-WebUI-Backend] <= " + type + " id=" + id);
+            }
 
             switch (type) {
                 case "hello" -> handleHello(host, endpoint);
@@ -73,6 +77,7 @@ public final class WebEditorApi {
                     System.out.println("[IC-WebUI-Backend] play");
                     handlePlay(host, endpoint, data, id);
                 }
+                case SYNC_TIME -> handleSyncTime(host, endpoint, data);
                 case "editor.pause" -> {
                     System.out.println("[IC-WebUI-Backend] pause");
                     handlePause(host, endpoint, data, id);
@@ -101,6 +106,7 @@ public final class WebEditorApi {
         JsonArray caps = new JsonArray();
         TreeSet<String> available = new TreeSet<>(host.capabilities());
         available.add("push.validate");
+        if (host.playback() instanceof EditorPlaybackAdapter) available.add("editor.clock");
         for (String c : available) caps.add(c);
         data.add("capabilities", caps);
         data.addProperty("schemaHash", host.schemaHash());
@@ -293,13 +299,43 @@ public final class WebEditorApi {
             sendAck(endpoint, id, "play", false, identityReason);
             return;
         }
+        if ("editor".equals(stringField(data, "clock"))) {
+            Double start = readTime(data, "start");
+            EditorPlaybackAdapter adapter = editorClockOwner(host, endpoint, data);
+            if (start == null || adapter == null) {
+                sendAck(endpoint, id, "play", false, start == null ? "invalid start" : "document not owned");
+                return;
+            }
+            boolean ok = adapter.playFromEditorClock(start);
+            pushPlaybackState();
+            sendAck(endpoint, id, "play", ok, ok ? null : "playback not started");
+            return;
+        }
         host.playback().play();
         pushPlaybackState();
         boolean ok = host.playback().isPlaying();
         sendAck(endpoint, id, "play", ok, ok ? null : "playback not started");
     }
 
+    private static void handleSyncTime(EditorHostApi host, EditorEndpoint endpoint, JsonObject data) {
+        EditorPlaybackAdapter adapter = editorClockOwner(host, endpoint, data);
+        Double seconds = readTime(data, "time");
+        if (adapter != null && seconds != null) adapter.syncEditorTime(seconds);
+    }
+
     private static void handlePause(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        if (data.has("time")) {
+            EditorPlaybackAdapter adapter = editorClockOwner(host, endpoint, data);
+            Double seconds = readTime(data, "time");
+            if (adapter == null || seconds == null) {
+                sendAck(endpoint, id, "pause", false, seconds == null ? "invalid time" : "document not owned");
+                return;
+            }
+            boolean ok = adapter.pauseAtEditorTime(seconds);
+            pushPlaybackState();
+            sendAck(endpoint, id, "pause", ok, ok ? null : "preview frame unavailable");
+            return;
+        }
         String identityReason = actionIdentityRejectReason(host, data);
         if (identityReason != null) {
             sendAck(endpoint, id, "pause", false, identityReason);
@@ -308,6 +344,20 @@ public final class WebEditorApi {
         host.playback().pause();
         pushPlaybackState();
         sendAck(endpoint, id, "pause", true, null);
+    }
+
+    /** 时钟控制跟随该端点的当前文档，同一文档热更新不改变控制权。 */
+    private static EditorPlaybackAdapter editorClockOwner(EditorHostApi host, EditorEndpoint endpoint, JsonObject data) {
+        if (!(host.playback() instanceof EditorPlaybackAdapter adapter)) return null;
+        String documentId = stringField(data, "documentId");
+        return documentId != null && adapter.ownsActiveDocument(documentId, endpoint.endpointId()) ? adapter : null;
+    }
+
+    private static Double readTime(JsonObject data, String field) {
+        JsonElement value = data.get(field);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) return null;
+        double seconds = value.getAsDouble();
+        return Double.isFinite(seconds) && seconds >= 0 ? seconds : null;
     }
 
     private static void handleStop(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
