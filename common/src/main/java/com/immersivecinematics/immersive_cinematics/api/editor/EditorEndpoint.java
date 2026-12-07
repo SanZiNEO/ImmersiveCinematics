@@ -34,6 +34,16 @@ public interface EditorEndpoint {
     boolean sendCritical(String json);
 
     /**
+     * 发送关键文本的通用入口：默认等价于 {@link #sendCritical(String)}，供不区分传输层的调用方使用。
+     *
+     * <p>WebSocket 端点沿用 {@link #sendCritical(String)} 的既有语义；其它端点可覆写以接入自己的
+     * 可靠通道。返回值即真实入队结果，调用方可直接据此判定能否继续使用该端点。</p>
+     */
+    default boolean sendText(String json) {
+        return sendCritical(json);
+    }
+
+    /**
      * 端点是否仍可发送。关闭后应稳定返回 {@code false}。
      *
      * <p>线程契约：可在任意线程调用；用于快速判断，不代表随后一次发送必然成功。</p>

@@ -39,6 +39,17 @@ public interface EditorFlightControl {
     FlightState state();
 
     /**
+     * 客户端每帧驱动：飞控激活时推进移动/光学，并按约 10Hz 向 owner 定向推送
+     * {@code flight.state}。
+     *
+     * <p>本地键盘飞控（{@code ownerEndpointId == null}）只推进、不推送；未激活为空操作。
+     * 宿主界面（WebUI 预览屏或宿主 AUI）每帧调用一次即可，禁止同一帧重复调用，否则飞控速度
+     * 与状态推送频率会翻倍。默认空实现保持接口向后兼容。</p>
+     */
+    default void tickFrame() {
+    }
+
+    /**
      * 飞控状态快照（坐标、姿态、光学参数与参考系）。
      *
      * <p>纯数据记录；序列化由调用方负责，本类型不带传输语义。</p>

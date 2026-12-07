@@ -22,8 +22,13 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class EditorFlightAdapter implements EditorFlightControl {
 
+    /** flight.state 推送节流：100ms 一次（10Hz）。 */
+    private static final long STATE_PUSH_INTERVAL_MS = 100L;
+
     private final EditorPush push;
     private String ownerEndpointId;
+    /** 上次 flight.state 推送时刻；只在主线程读写。 */
+    private long lastStatePushAt;
 
     public EditorFlightAdapter(EditorPush push) {
         this.push = push;
@@ -69,6 +74,14 @@ public final class EditorFlightAdapter implements EditorFlightControl {
                 zoom != null ? zoom : curZoom,
                 absolute);
         ownerEndpointId = endpointId;
+        lastStatePushAt = System.currentTimeMillis();
+        if (endpointId != null) {
+            FlightState initial = state();
+            if (initial != null) {
+                push.state(endpointId, stateMessage("flight.state", initial));
+                push.send(endpointId, stateMessage("flight.enter", initial));
+            }
+        }
         return true;
     }
 
@@ -133,6 +146,43 @@ public final class EditorFlightAdapter implements EditorFlightControl {
                 state.fov,
                 state.zoom,
                 FlightModeManager.INSTANCE.isModeAbsolute());
+    }
+
+    /**
+     * 每帧统一驱动入口：推进飞控，并按 10Hz 向 owner 推送 {@code flight.state}。
+     *
+     * <p>本地键盘飞控只推进不推送；未激活为空操作。WebUI 预览屏与宿主 AUI 都只调用本方法，
+     * 避免两边各自 tick。</p>
+     */
+    @Override
+    public void tickFrame() {
+        if (!FlightModeManager.INSTANCE.isActive()) return;
+        FlightModeManager.INSTANCE.tick();
+        String owner = ownerEndpointId;
+        if (owner == null) return;
+        long now = System.currentTimeMillis();
+        if (now - lastStatePushAt < STATE_PUSH_INTERVAL_MS) return;
+        lastStatePushAt = now;
+        FlightState current = state();
+        if (current != null) push.state(owner, stateMessage("flight.state", current));
+    }
+
+    /** 状态消息统一序列化：{@code {"type":type,"data":{x,y,z,yaw,pitch,roll,fov,zoom,absolute}}}。 */
+    private static String stateMessage(String type, FlightState state) {
+        JsonObject data = new JsonObject();
+        data.addProperty("x", state.x());
+        data.addProperty("y", state.y());
+        data.addProperty("z", state.z());
+        data.addProperty("yaw", state.yaw());
+        data.addProperty("pitch", state.pitch());
+        data.addProperty("roll", state.roll());
+        data.addProperty("fov", state.fov());
+        data.addProperty("zoom", state.zoom());
+        data.addProperty("absolute", state.absolute());
+        JsonObject msg = new JsonObject();
+        msg.addProperty("type", type);
+        msg.add("data", data);
+        return msg.toString();
     }
 
     /**

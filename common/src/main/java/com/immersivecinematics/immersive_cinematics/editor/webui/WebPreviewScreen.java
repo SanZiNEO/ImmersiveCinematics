@@ -1,11 +1,11 @@
 package com.immersivecinematics.immersive_cinematics.editor.webui;
 
+import com.immersivecinematics.immersive_cinematics.api.editor.EditorFlightControl;
 import com.immersivecinematics.immersive_cinematics.api.editor.EditorMode;
 import com.immersivecinematics.immersive_cinematics.control.CinematicKeyBindings;
 import com.immersivecinematics.immersive_cinematics.control.FlightModeManager;
 import com.immersivecinematics.immersive_cinematics.editor.EditorManager;
 import com.immersivecinematics.immersive_cinematics.editor.shared.WebEditorApi;
-import com.google.gson.JsonObject;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -26,14 +26,12 @@ import java.util.List;
  * 游戏端只做三件事：
  * 1. 画面传输：把游戏主画面（含 HUD）编码后发给前端；时间源 = 编辑器播放头
  * 2. 播放控制（接收前端的 play/pause/seek/stop/pushScript 指令）
- * 3. 飞控模式（前端发送 enter_flight_mode 指令后，玩家在游戏中用 WASD 飞行编辑关键帧）
+ * 3. 飞控模式（F7 进入/退出；前端 enter_flight_mode 指令也可进入，玩家在游戏中用 WASD 飞行编辑关键帧）
  *
  * 所有编辑器按键绑定由前端自己处理，游戏端不转发。
  */
 public class WebPreviewScreen extends Screen {
 
-    /** 飞控状态广播节流：100ms 一次，避免每帧 JSON 刷屏导致 CPU 高负载 */
-    private long lastFlightStateBroadcast;
     /** 播放状态广播节流：50ms 一次（约 20Hz） */
     private long lastPlaybackStateBroadcast;
 
@@ -80,14 +78,11 @@ public class WebPreviewScreen extends Screen {
             WebEditorApi.pushPlaybackState();
         }
 
-        // 飞控模式下：每帧驱动移动/光学，并按 100ms 节流发当前相机参数
-        if (FlightModeManager.INSTANCE.isActive()) {
-            FlightModeManager.INSTANCE.tick();
-            long nowFlight = System.currentTimeMillis();
-            if (nowFlight - lastFlightStateBroadcast >= 100) {
-                lastFlightStateBroadcast = nowFlight;
-                broadcastFlightState();
-            }
+        // 飞控模式下：每帧驱动移动/光学并绘制 HUD；状态推送由飞控适配器统一按 10Hz 完成，
+        // 宿主 AUI 走同一个 EditorFlightControl.tickFrame()，此处不能重复 tick。
+        EditorFlightControl flight = EditorManager.INSTANCE.flight();
+        if (flight.isActive()) {
+            flight.tickFrame();
             drawFlightHud(guiGraphics);
         }
     }
@@ -109,10 +104,12 @@ public class WebPreviewScreen extends Screen {
             return true;
         }
 
-        // F7 退出飞控模式（进入由前端指令触发）
+        // F7 切换飞控模式：已激活则保存退出，未激活则进入（有 WebUI 端点绑端点，否则本地）
         if (CinematicKeyBindings.EDITOR_FLIGHT.matches(keyCode, scanCode)) {
             if (FlightModeManager.INSTANCE.isActive()) {
                 exitFlight(true);
+            } else {
+                enterFlight();
             }
             return true;
         }
@@ -133,6 +130,24 @@ public class WebPreviewScreen extends Screen {
             return true;
         }
         return super.keyReleased(keyCode, scanCode, modifiers);
+    }
+
+    /**
+     * 进入飞控（F7 未激活时）：绑定首个仍开放的 WebUI 端点；没有端点则进入本地键盘飞控。
+     *
+     * <p>参数全为 {@code null} 表示按当前机位逐字段回落，{@code absolute=false} 与前端
+     * {@code enter_flight_mode} 未提供字段时的默认一致。本地飞控只发本地 HUD，不推送状态。</p>
+     */
+    private static void enterFlight() {
+        String endpointId = null;
+        for (WebSocketSession session : WebEditorServer.INSTANCE.sessions()) {
+            if (session.isOpen()) {
+                endpointId = session.endpointId();
+                break;
+            }
+        }
+        EditorManager.INSTANCE.flight().enter(endpointId,
+                null, null, null, null, null, null, null, null, false);
     }
 
     /**
@@ -210,26 +225,6 @@ public class WebPreviewScreen extends Screen {
         for (int i = 0; i < lines.size(); i++) {
             gui.drawString(font, lines.get(i), x, y + i * lineH, 0xFFE0E0E0, false);
         }
-    }
-
-    /** 把飞控实时相机状态定向发给飞控发起端点（本地键盘飞控不发） */
-    private void broadcastFlightState() {
-        String owner = EditorManager.INSTANCE.flight().ownerEndpointId();
-        if (owner == null) return;
-        FlightModeManager.FlightState state = FlightModeManager.INSTANCE.getState();
-        JsonObject data = new JsonObject();
-        data.addProperty("x", state.pos.x);
-        data.addProperty("y", state.pos.y);
-        data.addProperty("z", state.pos.z);
-        data.addProperty("yaw", state.yaw);
-        data.addProperty("pitch", state.pitch);
-        data.addProperty("roll", state.roll);
-        data.addProperty("fov", state.fov);
-        data.addProperty("zoom", state.zoom);
-        JsonObject msg = new JsonObject();
-        msg.addProperty("type", "flight.state");
-        msg.add("data", data);
-        EditorManager.INSTANCE.push().state(owner, msg.toString());
     }
 
     @Override

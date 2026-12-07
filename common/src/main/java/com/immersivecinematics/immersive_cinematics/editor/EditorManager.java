@@ -45,7 +45,7 @@ public final class EditorManager implements EditorHostApi {
     public static final EditorManager INSTANCE = new EditorManager();
 
     private final EditorSessionRegistry sessionRegistry = new EditorSessionRegistry();
-    private final EditorPush push = new WebSocketEditorPush();
+    private final EditorPush push = new WebSocketEditorPush(sessionRegistry);
     private final EditorPlaybackAdapter playback = new EditorPlaybackAdapter();
     private final EditorFlightAdapter flight = new EditorFlightAdapter(push);
 
@@ -58,9 +58,15 @@ public final class EditorManager implements EditorHostApi {
     private EditorManager() {
         EditorRuntime.install(this, PreviewStreamer.INSTANCE::requestFrame);
         sessionRegistry.setHooks(
-                PreviewStreamer.INSTANCE::onEndpointAttached,
                 endpoint -> {
-                    PreviewStreamer.INSTANCE.onEndpointDetached(endpoint);
+                    if (WebSocketEditorPush.isWebSocketEndpoint(endpoint)) {
+                        PreviewStreamer.INSTANCE.onEndpointAttached(endpoint);
+                    }
+                },
+                endpoint -> {
+                    if (WebSocketEditorPush.isWebSocketEndpoint(endpoint)) {
+                        PreviewStreamer.INSTANCE.onEndpointDetached(endpoint);
+                    }
                     flight.revokeOwner(endpoint.endpointId());
                     playback.onEndpointDetached(endpoint.endpointId());
                 });
