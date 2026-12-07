@@ -4,10 +4,14 @@ import com.immersivecinematics.immersive_cinematics.api.editor.EditorPushResult;
 import com.immersivecinematics.immersive_cinematics.script.CinematicScript;
 import com.immersivecinematics.immersive_cinematics.script.ScriptParser;
 import com.immersivecinematics.immersive_cinematics.script.ScriptValidator;
+import com.immersivecinematics.immersive_cinematics.script.event.PreviewEventRuntime;
 import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 import com.immersivecinematics.immersive_cinematics.util.PreviewClock;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * 编辑器播放通道：编辑器播放实例、脚本缓存、暂停态与直控标志。
@@ -118,6 +122,15 @@ final class PreviewChannel {
 
     /** 编辑器拖拽直控标志（直控期间轨道写入被跳过，相机由编辑器直驱）。 */
     private boolean previewDirectControl = false;
+
+    /**
+     * 编辑器 v2 轮次的客户端 EVENT 预览运行时：只跟随轮次生命周期执行离散命令，
+     * 不进入正式 EVENT 账本 / 服务端时间线。轮次外的路径不启动它。
+     */
+    private final PreviewEventRuntime previewEvents = new PreviewEventRuntime();
+
+    /** EVENT 命令下行（字段持有，帧内零分配）：经当前 LocalPlayer 的原版连接发送。 */
+    private final Consumer<String> previewCommandSink = this::sendPreviewCommand;
 
     PreviewChannel(PreviewClock previewClock) {
         this.previewClock = previewClock;
@@ -241,6 +254,8 @@ final class PreviewChannel {
         editorV2LastSampleTime = 0.0;
         editorV2Rate = 1.0;
         editorV2SampleNanos = 0L;
+        // 轮次失效即结束 EVENT 预览：丢弃片段与游标，不补触发、不影响已执行的世界改动
+        previewEvents.clear();
     }
 
     /**
@@ -275,7 +290,15 @@ final class PreviewChannel {
             return EditorPushResult.failure(parsed.issues(), parsed.failure());
         }
         try {
-            return applyPreviewScript(parsed.script(), parsed.issues());
+            EditorPushResult result = applyPreviewScript(parsed.script(), parsed.issues());
+            if (result.ok()) {
+                // 只有完整应用成功才更新缓存与 EVENT 草稿：被拒绝的 revision 不得覆盖上次成功状态
+                previewScript = parsed.script();
+                // 同文档热更新：以已扫描位置为开区间下界重建事件草稿（已扫描过的区间不补触发，
+                // 之后的事件按新草稿重新武装）；无活动轮时为空操作
+                updatePreviewEvents(parsed.script());
+            }
+            return result;
         } catch (RuntimeException e) {
             ErrorLog.logRateLimited("Editor", "preview:push-script:apply", 5000L,
                     "编辑器脚本装载失败（json 长度=" + (jsonContent == null ? 0 : jsonContent.length())
@@ -333,7 +356,7 @@ final class PreviewChannel {
     /** 缓存脚本并在编辑器播放激活时同步到编辑器实例（新建 / 增量替换 + 播放头对齐 + 音频态）。 */
     private EditorPushResult applyPreviewScript(CinematicScript script, List<String> issues) {
         if (script == null) return EditorPushResult.failure(issues, "empty script");
-        // 编辑内容照常缓存;编辑器播放已激活且已有脚本时保持激活(编辑即预览)
+        // 编辑内容由调用方在完整应用成功后写入缓存；编辑器播放已激活且已有脚本时保持激活(编辑即预览)
         if (editorPlayback) {
             PlaybackInstance instance = previewInstance;
             if (instance == null) {
@@ -344,7 +367,6 @@ final class PreviewChannel {
             } else {
                 instance.replaceScript(script);
             }
-            previewScript = script;
             disableMacroLoop(instance);
             if (editorV2RoundEnded) {
                 // v2 已自然完成并持末帧：只换数据并按持帧终点重新求值一帧可视轨道，
@@ -369,8 +391,6 @@ final class PreviewChannel {
                 instance.player().resumeAudio();
             }
             instance.player().repositionAudio(previewHead);
-        } else {
-            previewScript = script;
         }
         return EditorPushResult.success(issues);
     }
@@ -646,6 +666,8 @@ final class PreviewChannel {
         } else {
             instance.player().resumeAudio();
         }
+        // 新轮从起点开始：替换旧事件轮次，并立即以精确 start 消费一次（零秒开播在此纳入第 0 秒）
+        startPreviewEvents(previewScript, start);
         return true;
     }
 
@@ -681,6 +703,8 @@ final class PreviewChannel {
         editorV2HasSample = false;
         editorV2Rate = 1.0;
         editorV2SampleNanos = 0L;
+        // 暂停前先完成到实际播放头的最后连续区间（重复位置幂等），再冻结
+        advancePreviewEvents(previewClock.seconds());
         previewClock.freeze();
         return true;
     }
@@ -719,6 +743,8 @@ final class PreviewChannel {
             instance.player().seekTo(target);
             instance.player().pauseAudio();
             instance.player().repositionAudio(target);
+            // 显式定位：开区间移动事件游标，目标时刻及更早不补触发、之后可再触发
+            seekPreviewEvents(target);
             return true;
         }
 
@@ -819,7 +845,8 @@ final class PreviewChannel {
 
     /**
      * 每渲染帧推进 v2 播放头（独立逐帧推进）。读数只在单调时钟上前进，有限终点钳到精确 {@code end}
-     * 并标记终点帧；本帧之后由帧驱动完成最后扫描 / 清理 / 回调。
+     * 并标记终点帧后立即返回（本分支不再扫描）；帧末由 {@link #finishEditorClockV2IfDue()}
+     * 在末帧采样后完成到精确 end 的唯一一次连续扫描 / 清理 / 回调。
      */
     void advanceEditorClockV2(long nowNanos) {
         editorV2EndFrame = false;
@@ -841,11 +868,15 @@ final class PreviewChannel {
         previewClock.advanceScaled(nowNanos, rate);
         Double end = editorV2End;
         if (end != null && previewClock.seconds() >= end) {
-            // 钟绝不超过有限 end；协议读数精确停在 end，本帧按半开末帧求值
+            // 钟绝不超过有限 end；协议读数精确停在 end，本帧按半开末帧求值。
+            // 终点帧不在此扫描：帧末由 finishEditorClockV2IfDue 完成到精确 end 的唯一一次连续区间
             previewClock.seek(end);
             previewClock.freeze();
             editorV2EndFrame = true;
+            return;
         }
+        // 连续前进：消费从游标到当前播放头的整段（定位由 seekPreviewEvents 单独移动游标）
+        advancePreviewEvents(previewClock.seconds());
     }
 
     /**
@@ -871,6 +902,9 @@ final class PreviewChannel {
         previewClock.freeze();
 
         double end = editorV2End != null ? editorV2End : previewClock.seconds();
+        // 末帧采样后唯一一次补齐到精确 end 的连续区间（advanceEditorClockV2 命中终点时不扫描），随后结束事件轮次
+        advancePreviewEvents(end);
+        previewEvents.clear();
         // 终点若发生在规则挂起态，普通音频同步已请求全局暂停；终止前按轨道真实标志收回，
         // 避免 onStop 清标志后全局引擎停在暂停态（归属计数仍留给 #16）。
         boolean audioPauseRequested = instance.player().isSuspended();
@@ -955,6 +989,80 @@ final class PreviewChannel {
         double contentEnd = instance.player().executions().contentEnd();
         if (seconds < contentEnd) return seconds;
         return Math.max(0.0, Math.nextDown(contentEnd));
+    }
+
+    /** 新轮 / 替换轮：装载草稿并立即以精确起点推进一次（零秒开播在此纳入第 0 秒）。 */
+    private void startPreviewEvents(CinematicScript script, double startSeconds) {
+        try {
+            previewEvents.start(script, startSeconds);
+            previewEvents.advance(startSeconds, previewCommandSink);
+        } catch (RuntimeException e) {
+            ErrorLog.logRateLimited("Editor", "preview:event-start", 5000L,
+                    "编辑器 EVENT 轮次启动异常（本轮不执行事件）", e);
+            previewEvents.clear();
+        }
+    }
+
+    /** 同文档热更新：只替换事件草稿，保留已扫描位置；无活动轮次时为空操作。 */
+    private void updatePreviewEvents(CinematicScript script) {
+        try {
+            previewEvents.update(script);
+        } catch (RuntimeException e) {
+            ErrorLog.logRateLimited("Editor", "preview:event-update", 5000L,
+                    "编辑器 EVENT 草稿更新异常（保留现有轮次）", e);
+        }
+    }
+
+    /** 连续区间扫描：逐条事件交给命令下行；异常只跳过本次推进，不打断时钟。 */
+    private void advancePreviewEvents(double toSeconds) {
+        if (!Double.isFinite(toSeconds)) return;
+        try {
+            previewEvents.advance(toSeconds, previewCommandSink);
+        } catch (RuntimeException e) {
+            ErrorLog.logRateLimited("Editor", "preview:event-advance", 5000L,
+                    "编辑器 EVENT 推进异常（本次跳过）", e);
+        }
+    }
+
+    /** 显式定位：开区间移动事件游标；异常只跳过本次定位。 */
+    private void seekPreviewEvents(double targetSeconds) {
+        try {
+            previewEvents.seek(targetSeconds);
+        } catch (RuntimeException e) {
+            ErrorLog.logRateLimited("Editor", "preview:event-seek", 5000L,
+                    "编辑器 EVENT 定位异常（本次跳过）", e);
+        }
+    }
+
+    /**
+     * EVENT 命令下行：使用当前 LocalPlayer 的原版连接发送，交回原版命令反馈。
+     *
+     * <p>命令文本按正式 EVENT 入口的约定拆 {@code &&} 分段；发送前去掉前导斜杠
+     * （{@link ClientPacketListener#sendCommand(String)} 接受不带斜杠的命令体）。
+     * 不记录命令原文（审计口径）。</p>
+     */
+    private void sendPreviewCommand(String command) {
+        if (command == null || command.isEmpty()) return;
+        Minecraft minecraft = Minecraft.getInstance();
+        ClientPacketListener connection = minecraft.getConnection();
+        if (connection == null || minecraft.player == null) return;
+        int start = 0;
+        while (start <= command.length()) {
+            int separator = command.indexOf("&&", start);
+            int end = separator < 0 ? command.length() : separator;
+            String part = command.substring(start, end).trim();
+            if (part.startsWith("/")) part = part.substring(1).trim();
+            if (!part.isEmpty()) {
+                try {
+                    connection.sendCommand(part);
+                } catch (RuntimeException e) {
+                    ErrorLog.logRateLimited("Editor", "preview:event-send", 5000L,
+                            "编辑器 EVENT 命令发送失败（命令长度=" + part.length() + "）", e);
+                }
+            }
+            if (separator < 0) break;
+            start = separator + 2;
+        }
     }
 
     private static void alignExternalAudio(PlaybackInstance instance, double seconds) {
