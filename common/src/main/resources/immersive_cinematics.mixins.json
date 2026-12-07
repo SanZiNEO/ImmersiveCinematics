@@ -25,6 +25,7 @@
     "LaneCullStateMixin",
     "LevelRendererMixin",
     "LevelRendererVanillaMixin",
+    "LevelRendererStreamingMusicGateMixin",
     "LivingEntityMixin",
     "LocalPlayerMixin",
     "MinecraftAccessor",
@@ -32,8 +33,10 @@
     "MouseHandlerAccessor",
     "MouseHandlerMixin",
     "ParticleEngineMixin",
+    "ParticleEngineAudioGateMixin",
     "SoundEngineMixin",
     "SoundManagerMixin",
+    "SoundManagerAudioGateMixin",
     "UnderwaterAmbientSoundHandlerMixin"
   ],
   "mixins": [
@@ -49,6 +52,7 @@
     "PlayerListAudioBroadcastMixin",
     "ServerChunkCacheCameraMixin",
     "ServerEntityMixin",
+    "ServerPlayerDimensionCleanupMixin",
     "ServerPlayerTeleportMixin"
   ],
   "injectors": {

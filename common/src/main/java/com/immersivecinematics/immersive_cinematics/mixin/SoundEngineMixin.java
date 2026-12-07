@@ -1,30 +1,38 @@
 package com.immersivecinematics.immersive_cinematics.mixin;
 
 import com.immersivecinematics.immersive_cinematics.script.AudioListenerController;
-import com.immersivecinematics.immersive_cinematics.util.AudioConstants;
-import net.minecraft.client.resources.sounds.Sound;
+import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
+import com.immersivecinematics.immersive_cinematics.util.FatalErrors;
+import net.minecraft.client.Camera;
 import net.minecraft.client.sounds.SoundEngine;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 /**
- * 相机听者模式下的客户端衰减放宽。
+ * 音频听者（镜头侧）：在 {@code SoundEngine.updateSource} 入口换入相机快照。
  *
- * 原版普通音效 {@code attenuation_distance=16}，{@code SoundEngine.play} 按听者到声源距离做剔除 / 线性衰减；
- * 相机听者远离角色时远侧生物音会被 16 格剔除。相机听者激活期间把衰减距离下限抬到
- * {@link AudioConstants#CAMERA_ATTENUATION_DISTANCE}，其余情况原样返回。
+ * 相机听者（{@code meta.listener=camera} 且顶层实例有活跃 CAMERA clip）时，把传入相机替换为
+ * {@link AudioListenerController#cameraListener()}——位置/朝向取自统一相机状态快照；其余情况原样放行。
+ * 这里只替换听者相机，不改每个声音的衰减与混音：原版 {@code SoundEngine.play} 继续使用
+ * {@code Sound.getAttenuationDistance()} 与分类音量，没有相机模式的 128 格下限。
  */
 @Mixin(SoundEngine.class)
 public abstract class SoundEngineMixin {
 
-    @Redirect(method = "play", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/resources/sounds/Sound;getAttenuationDistance()I"))
-    private int immersivecinematics_cameraAttenuationDistance(Sound sound) {
-        int base = sound.getAttenuationDistance();
-        if (AudioListenerController.isCameraListener()) {
-            return (int) Math.max(base, AudioConstants.CAMERA_ATTENUATION_DISTANCE);
+    @ModifyVariable(method = "updateSource", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+    private Camera immersivecinematics_listenerCamera(Camera camera) {
+        try {
+            if (AudioListenerController.isCameraListener()) {
+                return AudioListenerController.cameraListener();
+            }
+            return camera;
+        } catch (Exception e) {
+            // Mixin 边界：听者代理构建失败 → 本次回落原版相机，限频留全栈供定位
+            FatalErrors.rethrowIfFatal(e);
+            ErrorLog.logRateLimited("Audio", "listener:camera", 5000L,
+                    "听者相机代理构建失败：本次回落原版相机", e);
+            return camera;
         }
-        return base;
     }
 }

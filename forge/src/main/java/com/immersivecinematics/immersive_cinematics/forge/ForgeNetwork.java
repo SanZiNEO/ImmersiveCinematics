@@ -4,16 +4,20 @@ import com.immersivecinematics.immersive_cinematics.ImmersiveCinematics;
 import com.immersivecinematics.immersive_cinematics.trigger.network.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
+
+import java.util.Optional;
 
 /**
  * Forge 网络桥接：C2S/S2C 共用一条 {@link SimpleChannel}，包按注册序号区分。
  */
 public final class ForgeNetwork implements NetworkBridge {
 
-    private static final String PROTOCOL_VERSION = "2";
+    // 新增仅声音/仅粒子与实体音效 S2C 包后，严格握手版本必须与接收端一致（同版本部署）
+    private static final String PROTOCOL_VERSION = "3";
     private static SimpleChannel CHANNEL;
 
     public static void init() {
@@ -97,6 +101,15 @@ public final class ForgeNetwork implements NetworkBridge {
         CHANNEL.registerMessage(id++, C2SSkipVotePacket.class,
                 CinematicPacket::write, C2SSkipVotePacket::new,
                 (pkt, ctx) -> { ctx.get().enqueueWork(() -> PacketGuard.handle("C2S", NetworkHandler.SKIP_VOTE, ctx.get().getSender(), () -> pkt.handle(ctx.get().getSender()))); ctx.get().setPacketHandled(true); });
+        // 音频单侧包同样追加在最后，不改变既有包 ID
+        CHANNEL.registerMessage(id++, S2CLevelEventAudioPacket.class,
+                CinematicPacket::write, S2CLevelEventAudioPacket::new,
+                (pkt, ctx) -> { ctx.get().enqueueWork(() -> PacketGuard.handle("S2C", NetworkHandler.LEVEL_EVENT_AUDIO, () -> pkt.handle())); ctx.get().setPacketHandled(true); },
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(id++, S2CSoundEntityAudioPacket.class,
+                CinematicPacket::write, S2CSoundEntityAudioPacket::new,
+                (pkt, ctx) -> { ctx.get().enqueueWork(() -> PacketGuard.handle("S2C", NetworkHandler.SOUND_ENTITY_AUDIO, () -> pkt.handle())); ctx.get().setPacketHandled(true); },
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
     @Override

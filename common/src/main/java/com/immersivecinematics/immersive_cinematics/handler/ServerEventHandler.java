@@ -1,6 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.handler;
 
 import com.immersivecinematics.immersive_cinematics.script.ScriptManager;
+import com.immersivecinematics.immersive_cinematics.trigger.server.AudioListenerServerState;
 import com.immersivecinematics.immersive_cinematics.trigger.server.CameraCenterManager;
 import com.immersivecinematics.immersive_cinematics.trigger.server.CameraViewManager;
 import com.immersivecinematics.immersive_cinematics.trigger.server.ScriptEventManager;
@@ -47,9 +48,10 @@ public final class ServerEventHandler {
      * 最后 registerAllTriggers 才能把已加载脚本的触发器挂到引擎上。
      */
     public static void onServerStarted(MinecraftServer server) {
-        // 单机同进程换存档：静态相机中心 / 锚点 / 虚拟中心不得继承上一份存档的玩家
+        // 单机同进程换存档：静态相机中心 / 锚点 / 虚拟中心 / 音频听者不得继承上一份存档的玩家
         CameraCenterManager.INSTANCE.clearAll();
         CameraViewManager.INSTANCE.clearAll();
+        AudioListenerServerState.clearAll();
         ScriptManager.INSTANCE.loadAll(server);
         FactLedger.INSTANCE.initialize(server);
         TriggerEngine.INSTANCE.initialize();
@@ -61,17 +63,19 @@ public final class ServerEventHandler {
         FactLedger.INSTANCE.saveAll();
         CameraCenterManager.INSTANCE.clearAll();
         CameraViewManager.INSTANCE.clearAll();
+        AudioListenerServerState.clearAll();
     }
 
-    /** 维度卸载：清掉该维度的相机中心 / 锚点 / 虚拟中心与跨维度视图，不做 move。 */
+    /** 维度卸载：清掉该维度的相机中心 / 锚点 / 虚拟中心、音频听者与跨维度视图，不做 move。 */
     public static void onLevelUnload(ServerLevel level) {
         CameraCenterManager.INSTANCE.onLevelUnload(level);
         CameraViewManager.INSTANCE.onLevelUnload(level);
+        AudioListenerServerState.clearDimension(level.dimension());
     }
 
     /** 玩家加入：清空残留音频监听状态，载入事实，记 login 事实，再补发 login 事件。 */
     public static void onPlayerJoin(ServerPlayer serverPlayer) {
-        com.immersivecinematics.immersive_cinematics.trigger.server.AudioListenerServerState.clear(serverPlayer.getUUID());
+        AudioListenerServerState.clear(serverPlayer.getUUID());
         FactLedger.INSTANCE.loadForPlayer(serverPlayer.getUUID());
         recordEvent(serverPlayer, FactType.LOGIN, "");
         // 跨维度视图建 ClientLevel 需要「维度 id → 维度类型」表；加入时下发一次
@@ -84,7 +88,7 @@ public final class ServerEventHandler {
         UUID uuid = serverPlayer.getUUID();
         CameraCenterManager.INSTANCE.onDisconnect(uuid, serverPlayer);
         CameraViewManager.INSTANCE.onPlayerQuit(serverPlayer);
-        com.immersivecinematics.immersive_cinematics.trigger.server.AudioListenerServerState.clear(uuid);
+        AudioListenerServerState.clear(uuid);
         FactLedger.INSTANCE.unloadForPlayer(uuid);
         // 事件类状态全部在事实层，随 unloadForPlayer 一起移除；只剩库存采样基线（不是历史事实）
         Evaluators.InventoryTracker.clear(uuid);

@@ -13,7 +13,8 @@ import net.minecraft.client.Minecraft;
 /**
  * 音频听者控制：脚本 {@code meta.listener == "camera"} → 听者相机 = 镜头代理（{@link #cameraListener()}，位置/朝向取自
  * 统一相机状态快照）；{@code == "player"}（默认）→ 听者相机 = 玩家代理（{@link #playerCamera()}）。
- * 两者都经 {@code SoundManagerMixin} 交给原版 {@code SoundEngine.updateSource}。
+ * 两者分别经 {@code SoundManagerMixin}（玩家代理）/ {@code SoundEngineMixin}（镜头快照）交给原版
+ * {@code SoundEngine.updateSource}；声音衰减与混音保持原版，不做相机模式放宽。
  */
 public final class AudioListenerController {
 

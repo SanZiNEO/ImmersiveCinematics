@@ -108,15 +108,29 @@ public final class FabricNetwork implements NetworkBridge {
             S2CDimensionInfoPacket pkt = new S2CDimensionInfoPacket(buf);
             client.execute(() -> PacketGuard.handle("S2C", NetworkHandler.DIMENSION_INFO, () -> pkt.handle()));
         });
+        ClientPlayNetworking.registerGlobalReceiver(id(NetworkHandler.LEVEL_EVENT_AUDIO), (client, handler, buf, responseSender) -> {
+            S2CLevelEventAudioPacket pkt = new S2CLevelEventAudioPacket(buf);
+            client.execute(() -> PacketGuard.handle("S2C", NetworkHandler.LEVEL_EVENT_AUDIO, () -> pkt.handle()));
+        });
+        ClientPlayNetworking.registerGlobalReceiver(id(NetworkHandler.SOUND_ENTITY_AUDIO), (client, handler, buf, responseSender) -> {
+            S2CSoundEntityAudioPacket pkt = new S2CSoundEntityAudioPacket(buf);
+            client.execute(() -> PacketGuard.handle("S2C", NetworkHandler.SOUND_ENTITY_AUDIO, () -> pkt.handle()));
+        });
         }
     }
 
     @Override
     public void sendToPlayer(ServerPlayer player, CinematicS2CPacket packet) {
+        ResourceLocation id = idFor(packet);
+        // 新音频包只有注册了接收端的客户端才能解析；旧客户端没有该频道时直接跳过，避免发送不可解析包
+        if ((packet instanceof S2CLevelEventAudioPacket || packet instanceof S2CSoundEntityAudioPacket)
+                && !ServerPlayNetworking.canSend(player, id)) {
+            return;
+        }
         FriendlyByteBuf buf = new FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
         packet.write(buf);
         // Fabric S2C 需要知道包 ID；这里通过简单映射：packet 类 → ID
-        ServerPlayNetworking.send(player, idFor(packet), buf);
+        ServerPlayNetworking.send(player, id, buf);
     }
 
     @Override
@@ -150,6 +164,8 @@ public final class FabricNetwork implements NetworkBridge {
         if (packet instanceof S2CResolveEntitySelectorResultPacket) return id(NetworkHandler.RESOLVE_ENTITY_SELECTOR_RESULT);
         if (packet instanceof S2CCameraViewPacket) return id(NetworkHandler.CAMERA_VIEW);
         if (packet instanceof S2CDimensionInfoPacket) return id(NetworkHandler.DIMENSION_INFO);
+        if (packet instanceof S2CLevelEventAudioPacket) return id(NetworkHandler.LEVEL_EVENT_AUDIO);
+        if (packet instanceof S2CSoundEntityAudioPacket) return id(NetworkHandler.SOUND_ENTITY_AUDIO);
         throw new IllegalArgumentException("Unknown cinematic packet: " + packet.getClass().getName());
     }
 }
