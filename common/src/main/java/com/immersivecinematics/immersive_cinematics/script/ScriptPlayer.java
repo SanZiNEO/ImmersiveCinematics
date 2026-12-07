@@ -74,6 +74,13 @@ public class ScriptPlayer implements ClipTimeSource {
      */
     private Clock clockSource = CameraManager.INSTANCE::getGameTimeSeconds;
 
+    /**
+     * 时钟源是否由调用方显式注入（编辑器播放头）。编辑器实例创建后会立刻用 seekTo /
+     * repositionAudio 接管音频定位；预执行首帧若先起播，只会在同一调用栈里被立即停掉
+     * （原生流瞬发）。故只在这种已注入时钟的编辑器边界跳过音频预执行，正式游戏链不变。
+     */
+    private boolean externalClockSource = false;
+
     // 相对模式基准位置（玩家激活时的位置）
     private Vec3 originPos = Vec3.ZERO;
 
@@ -229,6 +236,8 @@ public class ScriptPlayer implements ClipTimeSource {
             if (mc.player != null) this.originPos = mc.player.position();
             cleanupTrackPlayers();
             buildTrackPlayers(newScript);
+            // 重建的音频轨把当前播放头当作本轮起点：片段起点落在当前之后仍可连续跨入
+            notifyAudioScriptStart(timelineTime);
         } else {
             for (TrackDriver tp : trackPlayers) {
                 try {
@@ -307,6 +316,16 @@ public class ScriptPlayer implements ClipTimeSource {
                     CameraManager.INSTANCE, OverlayManager.INSTANCE, base + k);
             if (driver != null) {
                 trackPlayers.add(driver);
+            }
+        }
+    }
+
+    /** 告知音频轨本轮起播读数（首帧 / 轨道重建）：起点之前的内容视为未播放。 */
+    private void notifyAudioScriptStart(double head) {
+        for (int i = 0; i < trackPlayers.size(); i++) {
+            TrackDriver tp = trackPlayers.get(i);
+            if (tp instanceof AudioTrackPlayer atp) {
+                atp.onScriptStart(head);
             }
         }
     }
@@ -421,7 +440,16 @@ public class ScriptPlayer implements ClipTimeSource {
         // 预执行第一帧（避免首帧闪烁）— 用调用方期望的 elapsed（编辑器播放 = previewTime，避免 t=0 跳变）
         double elapsedSeconds = preExecuteAt;
         timelineTime = elapsedSeconds;
+        // 音频轨先记下本轮起点：起点之前的内容视为未播放，正好落在起点或首个连续帧跨过起点才触发
+        // （编辑器从播放头中段开始则保持静音，不会把首帧当成「跳进片段内部」的漏触发）
+        notifyAudioScriptStart(elapsedSeconds);
         for (TrackDriver tp : trackPlayers) {
+            if (externalClockSource && tp instanceof AudioTrackPlayer) {
+                // 编辑器边界：调用方随后总会 seekTo + repositionAudio 接管音频；预执行先起播
+                // 会被立即停掉。只跳过这里的音频预执行，游标已由 onScriptStart 记好，首帧仍会
+                // 按连续跨越判定起播；正式游戏链（默认时钟）保持原有预执行。
+                continue;
+            }
             if (tp.isActiveAt(elapsedSeconds)) {
                 try {
                     tp.onRenderFrame(elapsedSeconds);
@@ -463,11 +491,12 @@ public class ScriptPlayer implements ClipTimeSource {
      *
      * <p>接线边界：先把执行账本推进到确切终点（最后连续扫描），再终止本实例的预览音频与
      * EVENT 玩家控制游标。<b>不</b>清理轨道列表 / 相机派生状态，末帧与动态推流继续驻留；
-     * <b>不</b>触碰原版全局 {@code SoundEngine}（只逐个停止本实例的音频轨道。全局暂停 / 恢复
-     * 属于普通预览的暂停链路，#16 负责）。#14 的事件终点扫描在此处的账本推进上补齐；
+     * <b>不</b>触碰原版全局 {@code SoundEngine}（只逐个停止本实例的音频轨道；#16 的暂停 / 恢复
+     * 同样按声音身份走单声道，不用全局入口）。#14 的事件终点扫描在此处的账本推进上补齐；
      * #16 的同轮声道实例暂停 / 续播 / 离开片段由音频轨道在 {@code pauseAudio} /
      * {@code resumeAudio} / {@code repositionAudio} 上扩展，本方法只负责轮次终止时清掉编辑器
-     * 实例的声音与游标。下一次 {@code seekTo} / {@code repositionAudio} 会按新起点重新派生。</p>
+     * 实例的声音、等待中的素材准备与游标。下一次 {@code seekTo} / {@code repositionAudio}
+     * 会按新起点重新派生。</p>
      *
      * @param exactEnd 协议精确终点（秒）；停止路径传 0
      */
@@ -822,7 +851,11 @@ public class ScriptPlayer implements ClipTimeSource {
     }
 
     /**
-     * 暂停所有音频轨道（游戏暂停时调用）
+     * 暂停本实例的音频轨道（游戏暂停 / 规则挂起时调用）。
+     *
+     * <p>#16：只按声音身份暂停本轨道自己的剪辑声道与一次性声音，不调用全局
+     * {@code SoundManager#pause}——环境音、其它播放实例与其它声道不受影响；等待中的素材准备
+     * 继续留存，恢复后由下一帧在渲染线程消费。</p>
      */
     public void pauseAudio() {
         for (TrackDriver tp : trackPlayers) {
@@ -830,16 +863,22 @@ public class ScriptPlayer implements ClipTimeSource {
                 atp.pauseAll();
             }
         }
+        if (oneShotHost != null) {
+            oneShotHost.pauseAll();
+        }
     }
 
     /**
-     * 恢复所有音频轨道（游戏恢复时调用）
+     * 恢复本实例的音频轨道（游戏恢复时调用）：同一声道原地继续，不重播，也不触发全局恢复。
      */
     public void resumeAudio() {
         for (TrackDriver tp : trackPlayers) {
             if (tp instanceof AudioTrackPlayer atp) {
                 atp.resumeAll();
             }
+        }
+        if (oneShotHost != null) {
+            oneShotHost.resumeAll();
         }
     }
 
@@ -876,6 +915,16 @@ public class ScriptPlayer implements ClipTimeSource {
     /** 宏观循环是否生效（区间 [a, b] 已推导出来） */
     private boolean isMacroLoopActive() {
         return !Double.isNaN(macroLoopEnd);
+    }
+
+    /**
+     * 宏观循环圈内起点（脚本绝对秒；未启用宏观循环时为 0）。
+     * 供按执行窗口起播的轨道（音频）在圈折返时判断片段起点是否落在
+     * {@code [圈起点, 本帧头]} 的实际连续段内；不参与时间推算，环状分发仍以
+     * {@link #onRenderFrame} 为准。
+     */
+    public double loopStartSeconds() {
+        return isMacroLoopActive() ? macroLoopStart : 0.0;
     }
 
     /** 有限次数宏观循环的总播放时长（秒）：a + N × (b − a)；仅在 macroLoopCount &gt; 0 时有意义 */
@@ -1045,10 +1094,14 @@ public class ScriptPlayer implements ClipTimeSource {
     /**
      * 设置本实例的时钟源（秒）；{@code null} = 保持当前（默认游戏共享虚拟时钟）。
      * 须在 {@link #start(CinematicScript, double)} 之前设置（起始读数在 start 时取）。
-     * 编辑器播放实例注入编辑器播放头。
+     * 编辑器播放实例注入编辑器播放头；显式注入同时标记编辑器预执行边界——音频轨道的首帧
+     * 起播交给调用方随后的 seekTo / repositionAudio，避免预执行先起播再被立即停掉。
      */
     public void setClockSource(Clock source) {
-        if (source != null) this.clockSource = source;
+        if (source != null) {
+            this.clockSource = source;
+            this.externalClockSource = true;
+        }
     }
 
     /** 本实例当前时钟读数（秒）。 */

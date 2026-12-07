@@ -38,7 +38,7 @@ public final class ResourceFileService {
     public static final String KIND_LANG = "lang";
     /** 图片资源：{@code png} / {@code gif} / {@code jpg} / {@code jpeg}（OVERLAY image 的 {@code path}） */
     public static final String KIND_IMAGE = "image";
-    /** 音频资源：{@code ogg} / {@code wav} 走内存解码，其余走外部解码白名单（AUDIO 轨的 {@code sound}，{@code source="file"}） */
+    /** 音频资源：AUDIO 轨的 {@code sound}（{@code source="file"}）；Vorbis 直接流式播放，其余格式经 FFmpeg 转 Vorbis 缓存 */
     public static final String KIND_AUDIO = "audio";
     /** 视频资源：{@code mp4} / {@code webm} / {@code mkv}（{@code VideoFiles} 支持的全部容器） */
     public static final String KIND_VIDEO = "video";
@@ -48,7 +48,7 @@ public final class ResourceFileService {
     private static final Set<String> KINDS = Set.of(KIND_LANG, KIND_IMAGE, KIND_AUDIO, KIND_VIDEO, KIND_ALL);
     /** 静态图片：{@code NativeImage.read} 只解 PNG/JPEG；webp 无法解码，故不列入 */
     private static final Set<String> IMAGE_EXT = Set.of("png", "gif", "jpg", "jpeg");
-    /** 音频：ogg/wav 内存解码 + ExternalPcmDecode 白名单（mp3/aac/flac/m4a/opus/wma/oga/ogx） */
+    /** 音频：Vorbis 直接流式播放；其余格式（mp3/aac/flac/m4a/opus/wma 等）由 FFmpeg 转成 Vorbis */
     private static final Set<String> AUDIO_EXT = Set.of("ogg", "wav", "mp3", "aac", "flac", "m4a", "opus", "wma", "oga", "ogx");
     /** 与 {@code ScriptFileService.listScripts} 同款深度上限 */
     private static final int MAX_DEPTH = 5;

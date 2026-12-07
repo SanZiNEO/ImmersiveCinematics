@@ -10,6 +10,7 @@
     "BubbleColumnAmbientSoundHandlerMixin",
     "CameraAccessor",
     "CameraMixin",
+    "ChannelMixin",
     "ClientChunkCacheMixin",
     "ClientLevelAccessor",
     "ClientPacketListenerAccessor",
@@ -35,7 +36,9 @@
     "ParticleEngineMixin",
     "ParticleEngineAudioGateMixin",
     "SoundEngineMixin",
+    "SoundEngineAccessor",
     "SoundManagerMixin",
+    "SoundManagerAccessor",
     "SoundManagerAudioGateMixin",
     "UnderwaterAmbientSoundHandlerMixin"
   ],
