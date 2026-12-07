@@ -12,17 +12,25 @@ Create script-driven cutscenes for Minecraft 1.20.1 modpacks without command blo
 
 ## Showcase
 
-![Drinking a honey bottle triggers a scripted camera glide from the cottage to the river](docs/media/four-seasons-honey-trigger.gif)
+<p align="center">
+  <img src="docs/media/four-seasons-honey-trigger.gif" alt="Drinking a honey bottle triggers a scripted camera glide from the cottage to the river" width="720" />
+  <br />
+  <em>Item consumption trigger (<code>item_consume</code>) starting a scripted camera glide in the Four Seasons showcase.</em>
+</p>
 
-*Item consumption trigger (`item_consume`) starting a scripted camera glide in the Four Seasons showcase.*
+<p align="center">
+  <img src="docs/media/end-portal-trigger.gif" alt="Activating and entering the End portal triggers a flythrough of the obsidian towers" width="720" />
+  <br />
+  <em>Dimension change trigger launching a scripted flythrough upon entering the End.</em>
+</p>
 
-![Activating and entering the End portal triggers a flythrough of the obsidian towers](docs/media/end-portal-trigger.gif)
+<p align="center">
+  <img src="docs/media/end-multicamera.gif" alt="Multi-camera cutscene in the End showing the Ender Dragon and an Enderman in picture-in-picture views before cutting to a tower flythrough" width="720" />
+  <br />
+  <em>Multi-camera compositing with picture-in-picture lanes cutting into a main flythrough.</em>
+</p>
 
-*Dimension change trigger launching a scripted flythrough upon entering the End.*
-
-![Multi-camera cutscene in the End showing the Ender Dragon and an Enderman in picture-in-picture views before cutting to a tower flythrough](docs/media/end-multicamera.gif)
-
-*Multi-camera compositing with picture-in-picture lanes cutting into a main flythrough.*
+---
 
 ## Contents
 

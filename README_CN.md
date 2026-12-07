@@ -12,17 +12,25 @@
 
 ## 实机演示
 
-![喝下蜂蜜瓶后触发过场动画，镜头从河边小屋平滑掠过河面](docs/media/four-seasons-honey-trigger.gif)
+<p align="center">
+  <img src="docs/media/four-seasons-honey-trigger.gif" alt="喝下蜂蜜瓶后触发过场动画，镜头从河边小屋平滑掠过河面" width="720" />
+  <br />
+  <em>由物品食用触发器（<code>item_consume</code>）启动的镜头推拉演示。</em>
+</p>
 
-*由物品食用触发器（`item_consume`）启动的镜头推拉演示。*
+<p align="center">
+  <img src="docs/media/end-portal-trigger.gif" alt="激活并进入末地传送门后自动触发黑曜石柱群飞行巡览" width="720" />
+  <br />
+  <em>通过维度切换触发器衔接的末地开场巡览镜头。</em>
+</p>
 
-![激活并进入末地传送门后自动触发黑曜石柱群飞行巡览](docs/media/end-portal-trigger.gif)
+<p align="center">
+  <img src="docs/media/end-multicamera.gif" alt="末地多机位演出：画中画同步展示末影龙与末影人，随后切入黑曜石柱群主镜头" width="720" />
+  <br />
+  <em>多机位画中画合成与镜头切换效果。</em>
+</p>
 
-*通过维度切换触发器衔接的末地开场巡览镜头。*
-
-![末地多机位演出：画中画同步展示末影龙与末影人，随后切入黑曜石柱群主镜头](docs/media/end-multicamera.gif)
-
-*多机位画中画合成与镜头切换效果。*
+---
 
 ## 目录
 
