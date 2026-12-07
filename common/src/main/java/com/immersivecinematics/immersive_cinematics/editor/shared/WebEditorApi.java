@@ -56,7 +56,7 @@ public final class WebEditorApi {
             }
 
             switch (type) {
-                case "hello" -> handleHello(host, endpoint);
+                case "hello" -> handleHello(host, endpoint, data);
                 case "script.list" -> handleScriptList(endpoint, id);
                 case "script.load" -> handleScriptLoad(endpoint, data, id);
                 case "script.save" -> handleScriptSave(endpoint, data, id);
@@ -70,21 +70,43 @@ public final class WebEditorApi {
                 case "script.graph" -> handleScriptGraph(endpoint, id);
                 case "resource.list" -> handleResourceList(endpoint, data, id);
                 case "editor.seek" -> {
-                    System.out.println("[IC-WebUI-Backend] seek " + data);
-                    applySeek(host, endpoint, data, id);
+                    if (isV2Clock(data)) {
+                        handleV2Seek(host, endpoint, data, id);
+                    } else {
+                        System.out.println("[IC-WebUI-Backend] seek " + data);
+                        applySeek(host, endpoint, data, id);
+                    }
                 }
                 case "editor.play" -> {
-                    System.out.println("[IC-WebUI-Backend] play");
-                    handlePlay(host, endpoint, data, id);
+                    if (isV2Clock(data)) {
+                        handleV2Play(host, endpoint, data, id);
+                    } else {
+                        System.out.println("[IC-WebUI-Backend] play");
+                        handlePlay(host, endpoint, data, id);
+                    }
                 }
-                case SYNC_TIME -> handleSyncTime(host, endpoint, data);
+                case SYNC_TIME -> {
+                    if (isV2Clock(data)) {
+                        handleV2SyncTime(host, endpoint, data);
+                    } else {
+                        handleSyncTime(host, endpoint, data);
+                    }
+                }
                 case "editor.pause" -> {
-                    System.out.println("[IC-WebUI-Backend] pause");
-                    handlePause(host, endpoint, data, id);
+                    if (isV2Clock(data)) {
+                        handleV2Pause(host, endpoint, data, id);
+                    } else {
+                        System.out.println("[IC-WebUI-Backend] pause");
+                        handlePause(host, endpoint, data, id);
+                    }
                 }
                 case "editor.stop" -> {
-                    System.out.println("[IC-WebUI-Backend] stop");
-                    handleStop(host, endpoint, data, id);
+                    if (isV2Clock(data)) {
+                        handleV2Stop(host, endpoint, data, id);
+                    } else {
+                        System.out.println("[IC-WebUI-Backend] stop");
+                        handleStop(host, endpoint, data, id);
+                    }
                 }
                 case "editor.setCamera" -> handleSetCamera(host, endpoint, data, id);
                 case "editor.previewConfig" -> handlePreviewConfig(endpoint, id);
@@ -99,20 +121,60 @@ public final class WebEditorApi {
         }
     }
 
-    private static void handleHello(EditorHostApi host, EditorEndpoint endpoint) {
+    private static void handleHello(EditorHostApi host, EditorEndpoint endpoint, JsonObject request) {
         JsonObject data = new JsonObject();
         data.addProperty("version", "0.3.6");
         data.addProperty("name", "ImmersiveCinematics");
         JsonArray caps = new JsonArray();
         TreeSet<String> available = new TreeSet<>(host.capabilities());
         available.add("push.validate");
-        if (host.playback() instanceof EditorPlaybackAdapter) available.add("editor.clock");
+        if (host.playback() instanceof EditorPlaybackAdapter adapter) {
+            // 两代时钟并列宣告；只有 WebUI（本 WebSocket 路由）参与 v2 协商。
+            available.add("editor.clock");
+            available.add("editor.clock.v2");
+            adapter.noteHello(endpoint.endpointId(), helloV2Preference(request));
+        }
         for (String c : available) caps.add(c);
         data.add("capabilities", caps);
         data.addProperty("schemaHash", host.schemaHash());
         data.addProperty("scriptRoot", ScriptFileService.scriptRootDisplay());
         endpoint.sendCritical(wrap("hello_ack", data, ""));
         WebRegistryPackets.sendSnapshot(endpoint);
+    }
+
+    /**
+     * hello 的 v2 意愿：{@code null} = 未带请求能力字段（之后由 v2 marker 选择）；
+     * 否则以 {@code clock:"editor-v2"} 或请求能力列表中的 {@code editor.clock.v2} 为准。
+     */
+    private static Boolean helloV2Preference(JsonObject data) {
+        boolean hasRequest = false;
+        boolean v2 = false;
+        JsonElement clock = data.get("clock");
+        if (clock != null) {
+            hasRequest = true;
+            if (isString(clock, "editor-v2")) v2 = true;
+        }
+        JsonElement capabilities = data.get("capabilities");
+        if (capabilities != null) {
+            hasRequest = true;
+            if (capabilities.isJsonArray()) {
+                for (JsonElement cap : capabilities.getAsJsonArray()) {
+                    if (isString(cap, "editor.clock.v2")) {
+                        v2 = true;
+                        break;
+                    }
+                }
+            } else if (capabilities.isJsonObject() && capabilities.getAsJsonObject().has("editor.clock.v2")) {
+                v2 = true;
+            }
+        }
+        return hasRequest ? v2 : null;
+    }
+
+    private static boolean isString(JsonElement value, String expected) {
+        return value != null && value.isJsonPrimitive()
+                && value.getAsJsonPrimitive().isString()
+                && expected.equals(value.getAsString());
     }
 
     private static void handleScriptList(EditorEndpoint endpoint, String id) {
@@ -273,6 +335,10 @@ public final class WebEditorApi {
     }
 
     private static void applySeek(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        if (v2RoundActive(host)) {
+            sendAck(endpoint, id, "seek", false, "editor clock v2 active");
+            return;
+        }
         String identityReason = actionIdentityRejectReason(host, data);
         if (identityReason != null) {
             sendAck(endpoint, id, "seek", false, identityReason);
@@ -294,6 +360,10 @@ public final class WebEditorApi {
     }
 
     private static void handlePlay(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        if (v2RoundActive(host)) {
+            sendAck(endpoint, id, "play", false, "editor clock v2 active");
+            return;
+        }
         String identityReason = actionIdentityRejectReason(host, data);
         if (identityReason != null) {
             sendAck(endpoint, id, "play", false, identityReason);
@@ -318,12 +388,17 @@ public final class WebEditorApi {
     }
 
     private static void handleSyncTime(EditorHostApi host, EditorEndpoint endpoint, JsonObject data) {
+        if (v2RoundActive(host)) return;
         EditorPlaybackAdapter adapter = editorClockOwner(host, endpoint, data);
         Double seconds = readTime(data, "time");
         if (adapter != null && seconds != null) adapter.syncEditorTime(seconds);
     }
 
     private static void handlePause(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        if (v2RoundActive(host)) {
+            sendAck(endpoint, id, "pause", false, "editor clock v2 active");
+            return;
+        }
         if (data.has("time")) {
             EditorPlaybackAdapter adapter = editorClockOwner(host, endpoint, data);
             Double seconds = readTime(data, "time");
@@ -361,6 +436,10 @@ public final class WebEditorApi {
     }
 
     private static void handleStop(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        if (v2RoundActive(host)) {
+            sendAck(endpoint, id, "stop", false, "editor clock v2 active");
+            return;
+        }
         String identityReason = actionIdentityRejectReason(host, data);
         if (identityReason != null) {
             sendAck(endpoint, id, "stop", false, identityReason);
@@ -372,6 +451,10 @@ public final class WebEditorApi {
     }
 
     private static void handleSetCamera(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        if (v2RoundActive(host)) {
+            sendAck(endpoint, id, "setCamera", false, "editor clock v2 active");
+            return;
+        }
         float yaw;
         float pitch;
         float roll;
@@ -408,6 +491,10 @@ public final class WebEditorApi {
     private static void handlePushScript(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
         if (hasPushDocumentContract(data)) {
             handleDocumentPushScript(host, endpoint, data, id);
+            return;
+        }
+        if (v2RoundActive(host)) {
+            sendAck(endpoint, id, "pushScript", false, "editor clock v2 active");
             return;
         }
         JsonElement script = data.get("script");
@@ -464,8 +551,291 @@ public final class WebEditorApi {
         }
         EditorPushResult result = adapter.pushDocument(
                 documentId, revision, mode, script, endpoint.endpointId());
-        pushPlaybackState();
+        if (result.ok()) {
+            // 失败保留旧画面 / 旧 v2 轮次，不触发共享状态覆盖所属端点。
+            pushPlaybackState();
+        }
         sendPushAck(endpoint, id, result, documentId, revision);
+    }
+
+    // ========== editor.clock.v2：严格身份 / 安全整数 / 轮次命令 ==========
+
+    private static void handleV2Play(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        if (!(host.playback() instanceof EditorPlaybackAdapter adapter)
+                || !adapter.acceptV2Marker(endpoint.endpointId())) {
+            sendV2Failure(endpoint, id, "play", data, "clock v2 not negotiated");
+            return;
+        }
+        String mode = stringField(data, "mode");
+        String documentId = stringField(data, "documentId");
+        Long revision = readRevision(data);
+        String playbackId = stringField(data, "playbackId");
+        if (documentId == null || documentId.isBlank()) {
+            sendV2Failure(endpoint, id, "play", data, "invalid documentId");
+            return;
+        }
+        if (revision == null) {
+            sendV2Failure(endpoint, id, "play", data, "invalid revision");
+            return;
+        }
+        if (playbackId == null || playbackId.isBlank()) {
+            sendV2Failure(endpoint, id, "play", data, "invalid playbackId");
+            return;
+        }
+        if ("start".equals(mode)) {
+            Double start = numberField(data, "start");
+            if (start == null) {
+                sendV2Failure(endpoint, id, "play", data, "invalid start");
+                return;
+            }
+            // 契约要求显式 end：字段缺省拒绝；明确 JSON null 才表示无上界。
+            if (!data.has("end")) {
+                sendV2Failure(endpoint, id, "play", data, "missing end");
+                return;
+            }
+            Double end = null;
+            if (!data.get("end").isJsonNull()) {
+                end = numberField(data, "end");
+                if (end == null) {
+                    sendV2Failure(endpoint, id, "play", data, "invalid end");
+                    return;
+                }
+            }
+            EditorPlaybackAdapter.V2Result result = adapter.startV2Round(
+                    endpoint.endpointId(), documentId, revision, playbackId, start, end,
+                    WebEditorApi::sendV2NaturalEnd);
+            if (!result.ok()) {
+                sendV2Failure(endpoint, id, "play", data, result.reason());
+                return;
+            }
+            pushPlaybackState();
+            sendV2Success(endpoint, id, "play", result.snapshot());
+            return;
+        }
+        if ("resume".equals(mode)) {
+            Long epoch = readSafeInteger(data, "epoch");
+            if (epoch == null) {
+                sendV2Failure(endpoint, id, "play", data, "invalid epoch");
+                return;
+            }
+            EditorPlaybackAdapter.V2Result result = adapter.resumeV2Round(
+                    endpoint.endpointId(), documentId, revision, playbackId, epoch);
+            if (!result.ok()) {
+                sendV2Failure(endpoint, id, "play", data, result.reason());
+                return;
+            }
+            pushPlaybackState();
+            sendV2Success(endpoint, id, "play", result.snapshot());
+            return;
+        }
+        sendV2Failure(endpoint, id, "play", data, "invalid mode");
+    }
+
+    private static void handleV2Pause(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        if (!(host.playback() instanceof EditorPlaybackAdapter adapter)
+                || !adapter.acceptV2Marker(endpoint.endpointId())) {
+            sendV2Failure(endpoint, id, "pause", data, "clock v2 not negotiated");
+            return;
+        }
+        String documentId = stringField(data, "documentId");
+        Long revision = readRevision(data);
+        String playbackId = stringField(data, "playbackId");
+        Long epoch = readSafeInteger(data, "epoch");
+        if (documentId == null || documentId.isBlank()) {
+            sendV2Failure(endpoint, id, "pause", data, "invalid documentId");
+            return;
+        }
+        if (revision == null) {
+            sendV2Failure(endpoint, id, "pause", data, "invalid revision");
+            return;
+        }
+        if (playbackId == null || playbackId.isBlank()) {
+            sendV2Failure(endpoint, id, "pause", data, "invalid playbackId");
+            return;
+        }
+        if (epoch == null) {
+            sendV2Failure(endpoint, id, "pause", data, "invalid epoch");
+            return;
+        }
+        EditorPlaybackAdapter.V2Result result = adapter.pauseV2Round(
+                endpoint.endpointId(), documentId, revision, playbackId, epoch);
+        if (!result.ok()) {
+            sendV2Failure(endpoint, id, "pause", data, result.reason());
+            return;
+        }
+        pushPlaybackState();
+        sendV2Success(endpoint, id, "pause", result.snapshot());
+    }
+
+    private static void handleV2Seek(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        if (!(host.playback() instanceof EditorPlaybackAdapter adapter)
+                || !adapter.acceptV2Marker(endpoint.endpointId())) {
+            sendV2Failure(endpoint, id, "seek", data, "clock v2 not negotiated");
+            return;
+        }
+        String documentId = stringField(data, "documentId");
+        Long revision = readRevision(data);
+        Double time = numberField(data, "time");
+        if (documentId == null || documentId.isBlank()) {
+            sendV2Failure(endpoint, id, "seek", data, "invalid documentId");
+            return;
+        }
+        if (revision == null) {
+            sendV2Failure(endpoint, id, "seek", data, "invalid revision");
+            return;
+        }
+        if (time == null) {
+            sendV2Failure(endpoint, id, "seek", data, "invalid time");
+            return;
+        }
+
+        EditorPlaybackAdapter.V2Result result;
+        if (isExplicitNull(data, "playbackId") && isExplicitNull(data, "epoch")) {
+            // 初始静态定位明确不带轮次身份；不会复活 ended 轮次。
+            result = adapter.seekV2Static(endpoint.endpointId(), documentId, revision, time);
+        } else {
+            String playbackId = stringField(data, "playbackId");
+            Long epoch = readSafeInteger(data, "epoch");
+            if (playbackId == null || playbackId.isBlank()) {
+                sendV2Failure(endpoint, id, "seek", data, "invalid playbackId");
+                return;
+            }
+            if (epoch == null) {
+                sendV2Failure(endpoint, id, "seek", data, "invalid epoch");
+                return;
+            }
+            result = adapter.seekV2Round(
+                    endpoint.endpointId(), documentId, revision, playbackId, epoch, time);
+        }
+        if (!result.ok()) {
+            sendV2Failure(endpoint, id, "seek", data, result.reason());
+            return;
+        }
+        pushPlaybackState();
+        sendV2Success(endpoint, id, "seek", result.snapshot());
+    }
+
+    private static void handleV2Stop(EditorHostApi host, EditorEndpoint endpoint, JsonObject data, String id) {
+        if (!(host.playback() instanceof EditorPlaybackAdapter adapter)
+                || !adapter.acceptV2Marker(endpoint.endpointId())) {
+            sendV2Failure(endpoint, id, "stop", data, "clock v2 not negotiated");
+            return;
+        }
+        String documentId = stringField(data, "documentId");
+        Long revision = readRevision(data);
+        String playbackId = stringField(data, "playbackId");
+        Long epoch = readSafeInteger(data, "epoch");
+        if (documentId == null || documentId.isBlank()) {
+            sendV2Failure(endpoint, id, "stop", data, "invalid documentId");
+            return;
+        }
+        if (revision == null) {
+            sendV2Failure(endpoint, id, "stop", data, "invalid revision");
+            return;
+        }
+        if (playbackId == null || playbackId.isBlank()) {
+            sendV2Failure(endpoint, id, "stop", data, "invalid playbackId");
+            return;
+        }
+        if (epoch == null) {
+            sendV2Failure(endpoint, id, "stop", data, "invalid epoch");
+            return;
+        }
+        EditorPlaybackAdapter.V2Result result = adapter.stopV2Round(
+                endpoint.endpointId(), documentId, revision, playbackId, epoch);
+        if (!result.ok()) {
+            sendV2Failure(endpoint, id, "stop", data, result.reason());
+            return;
+        }
+        // 回执使用被停止轮次的 playbackId / epoch 与 idle / 0；随后共享状态按无轮次广播。
+        sendV2Success(endpoint, id, "stop", result.snapshot());
+        pushPlaybackState();
+    }
+
+    private static void handleV2SyncTime(EditorHostApi host, EditorEndpoint endpoint, JsonObject data) {
+        if (!(host.playback() instanceof EditorPlaybackAdapter adapter)
+                || !adapter.acceptV2Marker(endpoint.endpointId())) {
+            return;
+        }
+        String documentId = stringField(data, "documentId");
+        Long revision = readRevision(data);
+        String playbackId = stringField(data, "playbackId");
+        Long epoch = readSafeInteger(data, "epoch");
+        Double time = numberField(data, "time");
+        if (documentId == null || documentId.isBlank() || revision == null
+                || playbackId == null || playbackId.isBlank() || epoch == null
+                || time == null || time < 0) {
+            return;
+        }
+        adapter.syncV2Time(endpoint.endpointId(), documentId, revision, playbackId, epoch, time);
+    }
+
+    private static void sendV2NaturalEnd(EditorPlaybackAdapter.V2Ended ended) {
+        EditorHostApi host = EditorRuntime.host();
+        if (host == null || !host.isEnabled()) return;
+        if (!host.push().endpoints().contains(ended.endpointId())) return;
+        JsonObject data = new JsonObject();
+        data.addProperty("time", ended.time());
+        data.addProperty("playing", false);
+        data.addProperty("clock", "editor-v2");
+        data.addProperty("documentId", ended.documentId());
+        data.addProperty("revision", ended.revision());
+        data.addProperty("playbackId", ended.playbackId());
+        data.addProperty("epoch", ended.epoch());
+        data.addProperty("state", EditorPlaybackAdapter.V2State.ENDED.wire());
+        // 自然结束是必达的单次转移：走关键队列，不能被拥塞按旧状态丢弃。
+        host.push().send(ended.endpointId(), wrap("playback.state", data, ""));
+    }
+
+    private static void sendV2Success(EditorEndpoint endpoint, String id, String op,
+                                      EditorPlaybackAdapter.V2Snapshot snapshot) {
+        sendV2Ack(endpoint, id, op, true, null, snapshot.documentId(), snapshot.revision(),
+                snapshot.playbackId(), snapshot.epoch(), snapshot.time(), snapshot.state().wire());
+    }
+
+    /** 失败回执只回显本次请求解析出的身份，不带服务端活动轮次 / 其他端点的状态。 */
+    private static void sendV2Failure(EditorEndpoint endpoint, String id, String op,
+                                      JsonObject data, String reason) {
+        String documentId = stringField(data, "documentId");
+        Long revision = readRevision(data);
+        String playbackId = stringField(data, "playbackId");
+        Long epoch = readSafeInteger(data, "epoch");
+        sendV2Ack(endpoint, id, op, false, reason, documentId, revision, playbackId, epoch,
+                null, null);
+    }
+
+    private static void sendV2Ack(EditorEndpoint endpoint, String id, String op, boolean ok,
+                                  String reason, String documentId, Long revision,
+                                  String playbackId, Long epoch, Double time, String state) {
+        JsonObject data = new JsonObject();
+        data.addProperty("op", op);
+        data.addProperty("ok", ok);
+        if (ok) {
+            // 成功回执字段完整；静态定位的 playbackId / epoch 显式为 null。
+            data.addProperty("documentId", documentId == null ? "" : documentId);
+            data.addProperty("revision", revision == null ? 0L : revision);
+            data.addProperty("playbackId", (String) playbackId);
+            data.addProperty("epoch", (Number) epoch);
+            data.addProperty("time", time == null ? 0.0 : time);
+            data.addProperty("state", state);
+        } else {
+            // 失败只回显本次请求可解析的身份，不带服务端活动时间 / state / 其他端点头部。
+            if (documentId != null) data.addProperty("documentId", documentId);
+            if (revision != null) data.addProperty("revision", revision);
+            if (playbackId != null) data.addProperty("playbackId", playbackId);
+            if (epoch != null) data.addProperty("epoch", epoch);
+        }
+        if (reason != null) data.addProperty("reason", reason);
+        endpoint.sendCritical(wrap("editor.ack", data, id));
+    }
+
+    private static boolean v2RoundActive(EditorHostApi host) {
+        return host.playback() instanceof EditorPlaybackAdapter adapter
+                && adapter.hasEditorClockV2Round();
+    }
+
+    private static boolean isV2Clock(JsonObject data) {
+        return isString(data.get("clock"), "editor-v2");
     }
 
     /** 带身份的 seek/play/pause/stop 必须先与当前活跃文档及其修订完全一致。 */
@@ -501,18 +871,23 @@ public final class WebEditorApi {
         return value.getAsString();
     }
 
-    /**
-     * 修订号必须是 JavaScript 安全整数范围内的非负整数；小数、字符串、负数与超限值一律拒绝。
-     */
     private static Long readRevision(JsonObject data) {
-        JsonElement value = data.get("revision");
+        return readSafeInteger(data, "revision");
+    }
+
+    /**
+     * 修订 / epoch 必须是 JavaScript 安全整数范围内的非负整数；小数、字符串、负数与超限值
+     * 一律拒绝，不做任何舍入。
+     */
+    private static Long readSafeInteger(JsonObject data, String field) {
+        JsonElement value = data.get(field);
         if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
             return null;
         }
         try {
-            BigDecimal revision = value.getAsBigDecimal();
-            if (revision.signum() < 0) return null;
-            BigDecimal normalized = revision.stripTrailingZeros();
+            BigDecimal number = value.getAsBigDecimal();
+            if (number.signum() < 0) return null;
+            BigDecimal normalized = number.stripTrailingZeros();
             if (normalized.scale() > 0) return null;
             if (normalized.compareTo(MAX_SAFE_REVISION) > 0) return null;
             return normalized.longValueExact();
@@ -521,8 +896,29 @@ public final class WebEditorApi {
         }
     }
 
+    /** 严格的 JSON 数字字段：字符串 / 布尔 / null / 非有限值都返回 {@code null}。 */
+    private static Double numberField(JsonObject data, String field) {
+        JsonElement value = data.get(field);
+        if (value == null || value.isJsonNull() || !value.isJsonPrimitive()
+                || !value.getAsJsonPrimitive().isNumber()) {
+            return null;
+        }
+        double number = value.getAsDouble();
+        return Double.isFinite(number) ? number : null;
+    }
+
+    /** 静态定位要求 {@code playbackId} / {@code epoch} 显式为 JSON null。 */
+    private static boolean isExplicitNull(JsonObject data, String field) {
+        JsonElement value = data.get(field);
+        return value != null && value.isJsonNull();
+    }
+
     private static void applyEnterFlightMode(EditorHostApi host, EditorEndpoint endpoint,
                                               JsonObject data, String id) {
+        if (v2RoundActive(host)) {
+            sendAck(endpoint, id, "enter_flight_mode", false, "editor clock v2 active");
+            return;
+        }
         // null = 前端未提供该字段；由飞控适配器回落到当前相机状态
         Double x;
         Double y;
@@ -558,17 +954,52 @@ public final class WebEditorApi {
                 ok ? null : (host.flight().isActive() ? "not flight owner" : "flight not active"));
     }
 
-    /** 广播当前播放器状态（供预览屏按 50ms 节流调用，形成实时双向通信）。 */
+    /**
+     * 推送当前播放器状态（供预览屏按 50ms 节流调用，形成实时双向通信）。
+     *
+     * <p>有 v2 轮次时，所属端点只收带身份 / epoch / 精确 state 的定向状态；无轮次但当前文档
+     * 所属端点已选择 v2 时，它收 {@code idle} 且 playbackId / epoch 显式为 null 的状态。
+     * 其余端点继续收旧 {@code time/playing} 格式，旧共享广播不会覆盖 v2 所有者的身份状态。</p>
+     */
     public static void pushPlaybackState() {
         EditorHostApi host = EditorRuntime.host();
         if (host == null || !host.isEnabled()) return;
-        JsonObject data = new JsonObject();
+        EditorPlaybackAdapter adapter = null;
+        if (host.playback() instanceof EditorPlaybackAdapter candidate) adapter = candidate;
+        EditorPlaybackAdapter.V2Snapshot v2 = adapter == null ? null : adapter.v2RoundSnapshot();
+        if (v2 == null && adapter != null) {
+            // 无轮次的 v2 所有者（静态定位 / 停止后）也只收带身份与真实时间的 idle 状态。
+            v2 = adapter.v2IdleSnapshot();
+        }
+        JsonObject legacyData = new JsonObject();
         // 编辑器播放头（编辑器播放实例的时钟；编辑器播放未激活时回落全局虚拟时钟）——游戏实例与编辑器播放实例各自计时，
         // 全局虚拟时钟不再代表编辑器播放头
-        data.addProperty("time", host.playback().timeSeconds());
+        legacyData.addProperty("time", host.playback().timeSeconds());
         // playing = 用户正在播放（未暂停），不是“脚本已加载”
-        data.addProperty("playing", host.playback().isPlaying());
-        host.push().broadcast(wrap("playback.state", data, ""));
+        legacyData.addProperty("playing", host.playback().isPlaying());
+        String legacy = wrap("playback.state", legacyData, "");
+        if (v2 == null) {
+            host.push().broadcast(legacy);
+            return;
+        }
+
+        double ownerTime = v2.state() == EditorPlaybackAdapter.V2State.ENDED
+                ? v2.time() : host.playback().timeSeconds();
+        JsonObject ownerData = new JsonObject();
+        ownerData.addProperty("time", ownerTime);
+        ownerData.addProperty("playing", v2.state() == EditorPlaybackAdapter.V2State.PLAYING);
+        ownerData.addProperty("clock", "editor-v2");
+        ownerData.addProperty("documentId", v2.documentId());
+        ownerData.addProperty("revision", v2.revision());
+        ownerData.addProperty("playbackId", v2.playbackId());
+        ownerData.addProperty("epoch", v2.epoch());
+        ownerData.addProperty("state", v2.state().wire());
+        host.push().state(v2.endpointId(), wrap("playback.state", ownerData, ""));
+        for (String endpointId : host.push().endpoints()) {
+            if (!endpointId.equals(v2.endpointId())) {
+                host.push().state(endpointId, legacy);
+            }
+        }
     }
 
     private static void sendAck(EditorEndpoint endpoint, String id, String op, boolean ok, String reason) {

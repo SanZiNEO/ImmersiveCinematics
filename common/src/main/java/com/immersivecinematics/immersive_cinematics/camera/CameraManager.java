@@ -192,6 +192,47 @@ public class CameraManager implements CameraApi, PlaybackApi {
     public boolean pauseAtEditorTime(double seconds) { return previewChannel.pauseAtEditorTime(seconds); }
     /** 旧协议 / AUI 接管内容时退出 WebUI 外部时钟跟随。 */
     public void leaveEditorClock() { previewChannel.leaveEditorClock(); }
+
+    // ========== 编辑器时钟 v2（WebUI 协商 editor.clock.v2）==========
+
+    /**
+     * 开始 / 替换编辑器 v2 轮次：停在成功启动的 {@code start}；{@code end == null} 表示无上界。
+     * 启动失败不终止既有有效轮次。
+     */
+    public boolean startEditorClockV2(double start, Double end, Runnable onEnded) {
+        return previewChannel.startEditorClockV2(start, end, onEnded);
+    }
+
+    /** 续播当前 v2 轮次：保留上界、实际暂停位置与实例，不重新 seek。 */
+    public boolean resumeEditorClockV2() { return previewChannel.resumeEditorClockV2(); }
+
+    /** 暂停当前 v2 轮次：冻结实际播放头（回执秒数由 {@link #getPreviewTimeSeconds()} 读取）。 */
+    public boolean pauseEditorClockV2() { return previewChannel.pauseEditorClockV2(); }
+
+    /**
+     * v2 定位：{@code inRound = true} 暂停定位并保留轮次 / 上界；{@code false} 为无 ID 的静态定位。
+     * 实际（钳位后）时间由 {@link #getPreviewTimeSeconds()} 返回。
+     */
+    public boolean seekEditorClockV2(double time, boolean inRound) {
+        return previewChannel.seekEditorClockV2(time, inRound);
+    }
+
+    /** 停止 v2 轮次：仅编辑器预览，归零并保留第 0 帧；不触发正式播放停止。 */
+    public boolean stopEditorClockV2() { return previewChannel.stopEditorClockV2(); }
+
+    /** v2 权威样本：只做有界速率校准（不跳转 / 不倒带 / 不重建派生状态）。 */
+    public void syncEditorClockV2(double time) { previewChannel.syncEditorClockV2(time); }
+
+    /** 当前是否有有效 v2 轮次（含保留末帧的 ended）。 */
+    public boolean hasEditorClockV2Round() { return previewChannel.hasEditorClockV2Round(); }
+
+    /**
+     * v2 换文档：先校验 / 解析，成功后才失效旧预览并仅缓存新脚本；失败保留旧轮次。
+     * 同文档热更新仍用 {@link #pushScript(String)}（保留轮次、边界与时钟）。
+     */
+    public EditorPushResult replaceEditorScript(String jsonContent) {
+        return previewChannel.replaceEditorScript(jsonContent);
+    }
     /** 编辑器停止：编辑器播放激活时播放头归零并保持激活，否则走游戏内停止。 */
     public void stop() { previewChannel.stop(); }
     public void exitPreview() { previewChannel.exitPreview(); }

@@ -22,7 +22,8 @@ import java.util.ArrayList;
  * 逐实例驱动：轨道分发之后回收本实例的规则动作工件（{@code PlaybackInstance.artifactLedger}）并跑脚本级
  * 规则运行态，挂起状态变化
  * 那一帧发暂停握手（服务端冻结 / 解冻 EVENT 时间线）；音频同步每帧幂等（音轨实例走全局 SoundEngine
- * 暂停链路，规则一次性声音走 per-instance 停声）。退场渐出按实例的层判定
+ * 暂停链路，规则一次性声音走 per-instance 停声）。v2 自然结束的末帧与停止后的第 0 帧是静止持帧：
+ * 只保留画面与推流，不再逐帧驱动轨道 / 规则 / 音频（声音已在终止时清掉，不得重启）。退场渐出按实例的层判定
  * （{@code OverlayManager.isAnimating(instance)}）：A 实例的渐出不牵连 B 实例的退场时机。
  * 调用点：{@code GameRendererMixin}（{@code GameRenderer.render} 的 HEAD，世界渲染之前），有活跃实例的帧各一次；
  * 必须早于 {@code ScriptLaneDriver.tick}（后者读本方法填好的 lane 快照）。
@@ -91,7 +92,10 @@ final class FrameDriver {
 
         // 时钟二：编辑器播放头（编辑器实例专用）——内部播放按真实时间推进；
         // 外部驱动以 WebUI 读数为基准，只做有上限的帧间补齐，避免包率限制视觉位移频率。
-        if (previewChannel.isEditorClockDriven()) {
+        if (previewChannel.hasEditorClockV2Round()) {
+            // v2 轮次：独立逐帧推进 + 有界速率校准；到有限终点本帧完成最后连续区间
+            previewChannel.advanceEditorClockV2(now);
+        } else if (previewChannel.isEditorClockDriven()) {
             previewChannel.advanceEditorClock(now);
         } else {
             boolean freezePreviewClock = !(previewChannel.isEditorPlayback() && !previewChannel.isEditorPaused()
@@ -119,12 +123,27 @@ final class FrameDriver {
         // 遍历副本：帧内可能有实例退出（出列）或接播（追加新实例），避免并发修改
         for (PlaybackInstance instance : new ArrayList<>(registry.instances())) {
             if (!registry.contains(instance)) continue; // 本帧更早的退出已移除该实例
+            // v2 已自然完成 / 已停止持帧：保留末帧（停止为第 0 帧）与动态推流；静止帧不再驱动
+            // 轨道 / 规则 / 音频，避免重启已终止的编辑器声音或重复派生 / 清理。画面更新走通道内的
+            // 单次求值（停止时第 0 帧 / 同文档更新重刷），不经过本逐帧路径。
+            if (instance.isEditorDriven() && previewChannel.isEditorClockV2HoldingFrame()
+                    && !instance.isStopping() && !instance.isExiting()) {
+                boolean cameraClip = previewChannel.isEditorClockV2Ended()
+                        || instance.player().hasActiveCameraTrack(0.0);
+                anyActiveCameraClip |= cameraClip;
+                if (instance == top) topActiveCameraClip = cameraClip;
+                continue;
+            }
             try {
                 ScriptPlayer player = instance.player();
                 // 本实例的暂停态：游戏实例 = 游戏暂停联动（并集）；编辑器实例 = 编辑器暂停态
                 boolean instancePaused = instance.isEditorDriven() ? previewChannel.isEditorPaused() : gamePaused;
                 // 本实例的时钟读数：游戏实例 = 共享虚拟时钟；编辑器实例 = 编辑器播放头（各自计时）
                 double instanceClock = instance.isEditorDriven() ? previewTime : gameTime;
+                if (instance.isEditorDriven() && previewChannel.isEditorClockV2EndFrame()) {
+                    // 终点帧按半开末帧求值；协议读数仍是精确 end
+                    instanceClock = previewChannel.editorClockV2EvaluationTime();
+                }
 
                 if (instance.isHandingOff() && !instance.inHandoffWorld(level)) {
                     lifecycle.emergencyStop();
@@ -186,6 +205,10 @@ final class FrameDriver {
                         instanceTime = player.holdElapsed();
                         controlPlayer = false;
                     }
+                    if (instance.isEditorDriven() && previewChannel.isEditorClockV2EndFrame()) {
+                        // 终点帧：轨道 / 规则 / 工件按半开末帧求值，完成最后一个连续区间
+                        instanceTime = previewChannel.editorClockV2EvaluationTime();
+                    }
                     player.onRenderFrame(instanceTime, deltaSeconds, controlPlayer);
                     // 判定规则：轨道分发之后逐实例判定（挂起 / 恢复 / 动作都作用在本实例上）
                     boolean suspendedBefore = player.isSuspended();
@@ -234,9 +257,10 @@ final class FrameDriver {
                     continue;
                 }
 
-                // 外部编辑器的终点由 WebUI 时钟控制，停在终点时不能走自然结束清理。
-                boolean externalEditorClock = instance.isEditorDriven() && previewChannel.isEditorClockDriven();
-                if (!externalEditorClock && !instance.isStopping() && player.isPlaying() && player.isFinished()) {
+                // 外部编辑器 / v2 轮次 / 停止后的静止持帧：终点由通道控制，不能走自然结束清理。
+                boolean controlledEditorEnd = instance.isEditorDriven()
+                        && previewChannel.suppressesEditorNaturalEnd();
+                if (!controlledEditorEnd && !instance.isStopping() && player.isPlaying() && player.isFinished()) {
                     boolean holdAtEnd = instance.isHoldAtEnd();
                     // 诊断：退出链路（脚本自然结束检查）——elapsed = 脚本播放头，instanceClock = 本实例时钟读数
                     LOGGER.info("NATURAL_END check: playing={} finished=true stopping={} holdAtEnd={} elapsed={} instanceClock={}",
@@ -283,5 +307,8 @@ final class FrameDriver {
             ErrorLog.logRateLimited("Playback", "frame-snapshot", 5000L,
                     "帧末快照重建异常（保持上一帧快照，其他实例继续）", e);
         }
+
+        // v2 终点帧：最后实际采样与快照之后完成到确切 end 的扫描 / 清理，再触发一次自然完成回调
+        previewChannel.finishEditorClockV2IfDue();
     }
 }

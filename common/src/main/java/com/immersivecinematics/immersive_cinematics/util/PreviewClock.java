@@ -30,6 +30,26 @@ public final class PreviewClock implements Clock {
         lastNanos = nowNanos;
     }
 
+    /**
+     * 按缩放速率单调推进一次（WebUI v2 有界速率校准用）。
+     *
+     * <p>只累加正的真实帧间隔；速率负值按 0 处理，读数因此不会回退。速率由调用方按权威样本
+     * 有界修正（&gt; 1 追赶、&lt; 1 放慢），本方法自身不做跳转或倒带。</p>
+     *
+     * @param nowNanos 本帧真实纳秒
+     * @param rate 本帧播放速率（1 = 正常；必须有限，负值按 0）
+     */
+    public void advanceScaled(long nowNanos, double rate) {
+        if (lastNanos != 0) {
+            double deltaSeconds = (double) (nowNanos - lastNanos) / 1_000_000_000.0;
+            if (deltaSeconds > 0.0) {
+                double scale = Double.isFinite(rate) ? Math.max(0.0, rate) : 0.0;
+                seconds += deltaSeconds * scale;
+            }
+        }
+        lastNanos = nowNanos;
+    }
+
     /** 冻结并清基准：读数不变，下次推进从当前时刻起算。 */
     public void freeze() {
         lastNanos = 0;

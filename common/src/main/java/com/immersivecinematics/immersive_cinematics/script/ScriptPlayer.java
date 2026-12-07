@@ -458,6 +458,69 @@ public class ScriptPlayer implements ClipTimeSource {
         resetMacroLoop();
     }
 
+    /**
+     * 编辑器预览轮次完成 / 停止后的终止清理（最小生命周期入口）。
+     *
+     * <p>接线边界：先把执行账本推进到确切终点（最后连续扫描），再终止本实例的预览音频与
+     * EVENT 玩家控制游标。<b>不</b>清理轨道列表 / 相机派生状态，末帧与动态推流继续驻留；
+     * <b>不</b>触碰原版全局 {@code SoundEngine}（只逐个停止本实例的音频轨道。全局暂停 / 恢复
+     * 属于普通预览的暂停链路，#16 负责）。#14 的事件终点扫描在此处的账本推进上补齐；
+     * #16 的同轮声道实例暂停 / 续播 / 离开片段由音频轨道在 {@code pauseAudio} /
+     * {@code resumeAudio} / {@code repositionAudio} 上扩展，本方法只负责轮次终止时清掉编辑器
+     * 实例的声音与游标。下一次 {@code seekTo} / {@code repositionAudio} 会按新起点重新派生。</p>
+     *
+     * @param exactEnd 协议精确终点（秒）；停止路径传 0
+     */
+    public void finishPreviewRound(double exactEnd) {
+        if (playing && script != null && Double.isFinite(exactEnd) && exactEnd > executions.lastHead()) {
+            executions.advance(exactEnd);
+        }
+        if (Double.isFinite(exactEnd)) {
+            timelineTime = exactEnd;
+        }
+        for (int i = 0; i < trackPlayers.size(); i++) {
+            TrackDriver tp = trackPlayers.get(i);
+            if (!(tp instanceof AudioTrackPlayer atp)) continue;
+            try {
+                atp.onStop();
+            } catch (Exception e) {
+                com.immersivecinematics.immersive_cinematics.util.ErrorLog.log(
+                        "Playback", "编辑器预览音频终止异常", e);
+            }
+        }
+        if (oneShotHost != null) {
+            oneShotHost.onStop();
+            oneShotHost = null;
+        }
+        // EVENT 游标终止：清掉受控轴目标，停止帧再扫描不会重启移动
+        playerMovement.release();
+    }
+
+    /**
+     * 静止持帧的单次求值：按给定时间分发可视轨道（相机 / 覆盖层 / 调色等），把新数据
+     * 写入目标系统后继续持帧。
+     *
+     * <p>用于 v2 停止归零后的第 0 帧，以及自然结束后同文档热更新的末帧刷新。刻意<b>不</b>走
+     * 音频轨道、一次性声音、EVENT 游标、执行账本与规则动作：轮次终止后不得重启声音或重复
+     * 派生 / 清理（见 {@link #finishPreviewRound(double)}）。时间轴读数与轨道分发同一口径。</p>
+     *
+     * @param evaluationTime 求值时间（脚本绝对秒；半开末帧由调用方取 {@code nextDown(end)}）
+     */
+    public void renderHoldFrame(double evaluationTime) {
+        if (!playing || script == null || !Double.isFinite(evaluationTime)) return;
+        timelineTime = evaluationTime;
+        for (int i = 0; i < trackPlayers.size(); i++) {
+            TrackDriver tp = trackPlayers.get(i);
+            if (tp instanceof AudioTrackPlayer) continue;
+            try {
+                tp.onRenderFrame(evaluationTime);
+            } catch (Exception e) {
+                com.immersivecinematics.immersive_cinematics.util.ErrorLog.log(
+                        "Playback", "持帧单次求值异常", e);
+            }
+        }
+    }
+
     public boolean isPlaying() {
         return playing;
     }
