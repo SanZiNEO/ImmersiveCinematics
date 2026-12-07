@@ -31,7 +31,6 @@ public final class NetworkHandler {
     public static final String CAMERA_CENTER_POSITION = "camera_center_position";
     public static final String AUDIO_LISTENER = "audio_listener";
     public static final String LEVEL_EVENT_AUDIO = "level_event_audio";
-    public static final String SOUND_ENTITY_AUDIO = "sound_entity_audio";
     public static final String RULE_COMMAND = "rule_command";
     public static final String CAMERA_VIEW = "camera_view";
     public static final String DIMENSION_INFO = "dimension_info";

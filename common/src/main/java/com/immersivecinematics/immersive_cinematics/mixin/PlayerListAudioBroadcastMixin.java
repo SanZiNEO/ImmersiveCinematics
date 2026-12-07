@@ -2,7 +2,6 @@ package com.immersivecinematics.immersive_cinematics.mixin;
 
 import com.immersivecinematics.immersive_cinematics.trigger.network.NetworkHandler;
 import com.immersivecinematics.immersive_cinematics.trigger.network.S2CLevelEventAudioPacket;
-import com.immersivecinematics.immersive_cinematics.trigger.network.S2CSoundEntityAudioPacket;
 import com.immersivecinematics.immersive_cinematics.trigger.server.AudioListenerServerState;
 import com.immersivecinematics.immersive_cinematics.util.AudioConstants;
 import net.minecraft.network.protocol.Packet;
@@ -35,9 +34,7 @@ import java.util.List;
  *
  * <ul>
  *   <li>{@code ClientboundSoundPacket}：原包下发（坐标已在包内）。</li>
- *   <li>{@code ClientboundSoundEntityPacket}：相机听者改发
- *       {@link S2CSoundEntityAudioPacket}——带发包时声源坐标与实体 id；客户端能解析实体时走原版跟随，
- *       解析不到时走坐标原版音效，单发不双播。</li>
+ *   <li>{@code ClientboundSoundEntityPacket}：原包下发；实体跟踪与随实体移动由原版客户端处理。</li>
  *   <li>{@code ClientboundLevelEventPacket}：混合包按「玩家侧 / 镜头侧」分别只发声音或只发粒子；
  *       两侧都在原半径内才发原包；两侧都不在则不发。全局世界事件（{@code broadcastAll} / globalEvent）
  *       完全走原版，不在此处拦截。</li>
@@ -93,19 +90,7 @@ public abstract class PlayerListAudioBroadcastMixin {
                 continue;
             }
 
-            if (listener != null && packet instanceof ClientboundSoundEntityPacket entityPacket) {
-                // 相机听者：实体可能尚未被该客户端追踪；带坐标与实体 id 的单发包让客户端自行二选一
-                NetworkHandler.sendToPlayer(serverPlayer, new S2CSoundEntityAudioPacket(
-                        entityPacket.getSound(),
-                        entityPacket.getSource(),
-                        entityPacket.getId(),
-                        x, y, z,
-                        entityPacket.getVolume(),
-                        entityPacket.getPitch(),
-                        entityPacket.getSeed()));
-            } else {
-                serverPlayer.connection.send(packet);
-            }
+            serverPlayer.connection.send(packet);
         }
     }
 

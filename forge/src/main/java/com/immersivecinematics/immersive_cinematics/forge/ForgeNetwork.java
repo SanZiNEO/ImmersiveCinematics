@@ -16,7 +16,7 @@ import java.util.Optional;
  */
 public final class ForgeNetwork implements NetworkBridge {
 
-    // 新增仅声音/仅粒子与实体音效 S2C 包后，严格握手版本必须与接收端一致（同版本部署）
+    // 新增仅声音/仅粒子的 S2C 包后，严格握手版本必须与接收端一致（同版本部署）
     private static final String PROTOCOL_VERSION = "3";
     private static SimpleChannel CHANNEL;
 
@@ -105,10 +105,6 @@ public final class ForgeNetwork implements NetworkBridge {
         CHANNEL.registerMessage(id++, S2CLevelEventAudioPacket.class,
                 CinematicPacket::write, S2CLevelEventAudioPacket::new,
                 (pkt, ctx) -> { ctx.get().enqueueWork(() -> PacketGuard.handle("S2C", NetworkHandler.LEVEL_EVENT_AUDIO, () -> pkt.handle())); ctx.get().setPacketHandled(true); },
-                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        CHANNEL.registerMessage(id++, S2CSoundEntityAudioPacket.class,
-                CinematicPacket::write, S2CSoundEntityAudioPacket::new,
-                (pkt, ctx) -> { ctx.get().enqueueWork(() -> PacketGuard.handle("S2C", NetworkHandler.SOUND_ENTITY_AUDIO, () -> pkt.handle())); ctx.get().setPacketHandled(true); },
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
