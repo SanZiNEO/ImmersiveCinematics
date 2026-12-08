@@ -30,6 +30,8 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 import org.slf4j.Logger;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -377,7 +379,7 @@ public final class LaneRenderer {
         String currentCaptureId = null;
 
         try {
-            fbo = offscreenTarget(width, height);
+            fbo = offscreenTarget(width, height, main);
             // 主画面自己的描边必须先落地：lane 会覆盖共享 entityTarget，原版渲染之后那次已被屏蔽；
             // 用标记与本类区分（两次都在 lane pass 之外，isRenderingLane() 区分不了）。
             main.bindWrite(false);
@@ -949,7 +951,7 @@ public final class LaneRenderer {
     }
 
     /** 共用的离屏缓冲（按主画面尺寸创建 / 重建；只在渲染线程调用）。 */
-    private RenderTarget offscreenTarget(int width, int height) {
+    private RenderTarget offscreenTarget(int width, int height, RenderTarget main) {
         if (target == null) {
             target = new TextureTarget(width, height, true, Minecraft.ON_OSX);
             target.setFilterMode(GL11.GL_LINEAR);   // 合成层要缩放 / 取局部，缓冲默认 NEAREST 会锯齿
@@ -959,7 +961,100 @@ public final class LaneRenderer {
             target.setFilterMode(GL11.GL_LINEAR);   // resize 重建缓冲会把过滤重置回 NEAREST
             targetGeneration++;
         }
+        return alignStencil(target, main);
+    }
+
+    /**
+     * 让有深度的共享 lane 缓冲与主画面使用同一套 Forge stencil 深度附件。
+     * Oculus 的 combined depth+stencil 在 lane pass 里遇到只有 depth 的缓冲会持续 1286；
+     * 主画面没有 stencil 时也必须回到 depth-only（Forge 不提供 disable，只能重建）。
+     * 只在状态确实不一致时动作；方法缺失（Fabric / 原版）静默跳过，不引入 Forge 硬依赖。
+     */
+    private RenderTarget alignStencil(RenderTarget buffer, RenderTarget main) {
+        if (buffer == null || main == null || !StencilCompat.available()) {
+            return buffer;
+        }
+        Boolean mainStencil = StencilCompat.enabled(main);
+        if (mainStencil == null) {
+            return buffer;
+        }
+        Boolean laneStencil = StencilCompat.enabled(buffer);
+        if (laneStencil == null) {
+            return buffer;
+        }
+        if (mainStencil) {
+            if (!laneStencil && StencilCompat.enable(buffer)) {
+                targetGeneration++;                 // enableStencil 内部 resize = 新缓冲会话
+                buffer.setFilterMode(GL11.GL_LINEAR);   // enableStencil 的 resize 把过滤重置回 NEAREST
+            }
+            return buffer;
+        }
+        if (!laneStencil) {
+            return buffer;
+        }
+        // Forge 没有 disableStencil：重建一张默认不带 stencil 的缓冲，才和主画面真正一致。
+        int oldWidth = buffer.width;
+        int oldHeight = buffer.height;
+        buffer.destroyBuffers();
+        target = new TextureTarget(oldWidth, oldHeight, true, Minecraft.ON_OSX);
+        target.setFilterMode(GL11.GL_LINEAR);
+        targetGeneration++;
         return target;
+    }
+
+    /**
+     * Forge 版 {@link RenderTarget} 的 stencil 开关（方法在 Fabric / 原版不存在）。
+     * 查找不到 = 平台没有这套 API，静默；方法存在但反射执行失败 = 真实故障，限频记录而不是伪装成 API 缺失。
+     */
+    private static final class StencilCompat {
+        private static final Method IS_ENABLED = method("isStencilEnabled");
+        private static final Method ENABLE = method("enableStencil");
+        private static final boolean AVAILABLE = IS_ENABLED != null && ENABLE != null;
+
+        private static Method method(String name) {
+            try {
+                return RenderTarget.class.getMethod(name);
+            } catch (NoSuchMethodException | SecurityException | LinkageError ignored) {
+                return null;
+            }
+        }
+
+        static boolean available() {
+            return AVAILABLE;
+        }
+
+        /** @return 实际 stencil 开关；{@code null} = 反射读取失败（已记录，调用方本帧不再对齐）。 */
+        static Boolean enabled(RenderTarget target) {
+            try {
+                Object value = IS_ENABLED.invoke(target);
+                return value instanceof Boolean enabled ? enabled : null;
+            } catch (InvocationTargetException e) {
+                FatalErrors.rethrowIfFatal(e.getCause());
+                report("读取 isStencilEnabled", target, e.getCause());
+            } catch (IllegalAccessException | IllegalArgumentException | LinkageError e) {
+                report("读取 isStencilEnabled", target, e);
+            }
+            return null;
+        }
+
+        static boolean enable(RenderTarget target) {
+            try {
+                ENABLE.invoke(target);
+                return true;
+            } catch (InvocationTargetException e) {
+                FatalErrors.rethrowIfFatal(e.getCause());
+                report("调用 enableStencil", target, e.getCause());
+            } catch (IllegalAccessException | IllegalArgumentException | LinkageError e) {
+                report("调用 enableStencil", target, e);
+            }
+            return false;
+        }
+
+        private static void report(String what, RenderTarget target, Throwable error) {
+            ErrorLog.logRateLimited("Render", "target-stencil", FAILURE_LOG_INTERVAL_MS,
+                    "Forge RenderTarget stencil 反射" + what + "失败（目标 " + target.width + "x" + target.height
+                            + "）；共享 lane 缓冲本帧未对齐", error);
+        }
     }
 
     // ===== 兼容 / 诊断 =====

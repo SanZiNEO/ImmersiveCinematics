@@ -134,8 +134,19 @@ public final class ShaderCompat {
         private final Buffer[] buffers;
         private final Map<?, ?> declarations;
         private final boolean shadow;
-        /** Target identity -> last real depth version observed here; detects resize even if versions collide. */
-        private final Map<RenderTarget, Integer> depthHandoff = new IdentityHashMap<>();
+        /**
+         * The one hand-off Oculus's single-valued depth cache can still be describing.
+         * A target switch means the cache now belongs to another target, regardless of a version
+         * or texture-name coincidence.
+         */
+        private RenderTarget handoffTarget;
+        private int handoffVersion;
+        private int handoffDepth;
+        /**
+         * Set only after the begin that should consume the request reached the resize/re-attach
+         * point. A begin that aborted mid-way leaves it false so the next begin forces Oculus again.
+         */
+        private boolean handoffConfirmed;
 
         Targets(Object owner, Object declarations, boolean shadow) {
             this.owner = owner;
@@ -170,10 +181,13 @@ public final class ShaderCompat {
          * Bumping the target's own version is the supported hand-off; never rewrite Iris's cache
          * here, because that would claim {@code currentDepthTexture} was replaced while it was not.
          *
-         * <p>Texture IDs alone are not enough to trust the attachment: {@code RenderTarget.resize}
-         * deletes and re-creates the depth texture, and GL may hand back the same name. The memo of
-         * the last real version seen for this target makes such a resize visible even when the new
-         * version happens to equal {@code cachedDepthBufferVersion}.
+         * <p>{@code currentDepthTexture}/{@code cachedDepthBufferVersion} are written before
+         * Oculus walks its owned framebuffers, and GL may reuse a deleted depth texture's name.
+         * They therefore cannot prove that a framebuffer is actually attached. A hand-off is
+         * trusted only while it is the most recent one AND {@link #confirmDepthHandoff()} observed
+         * its version consumed after the resize/re-attach point. Anything else (another lane, a
+         * begin that aborted mid-way, a version collision, a resized texture) forces another
+         * version change so the next begin lets Oculus re-attach the main depth itself.
          */
         void ensureDepthHandoff(RenderTarget target) {
             Field cacheField = member(owner == null ? null : owner.getClass(), "cachedDepthBufferVersion");
@@ -184,24 +198,26 @@ public final class ShaderCompat {
             Field versionField = member(target.getClass(), "iris$depthBufferVersion");
             int version = versionField != null ? intValue(read(versionField, target))
                     : intValue(invoke(target, "iris$getDepthBufferVersion"));
-            boolean attached = field(owner, "currentDepthTexture") instanceof Integer current
-                    && current == target.getDepthTextureId();
-            Integer last = depthHandoff.get(target);
-            if (version != cached) {
-                depthHandoff.put(target, version);
-                return; // Iris will re-attach this target's depth by itself.
-            }
-            if (attached && (last == null || last == version)) {
-                // First sight trusts the existing attachment; afterwards only a version that has not
-                // moved since the last observation is trusted (a resize always bumps the real version).
-                depthHandoff.put(target, version);
+            int depth = target.getDepthTextureId();
+            int current = intValue(field(owner, "currentDepthTexture"));
+            if (handoffConfirmed && handoffTarget == target && handoffVersion == version
+                    && handoffDepth == depth && cached == version && current == depth) {
+                // The begin that consumed this exact hand-off completed and no other target has
+                // used the shared depth cache since; a stable main pass must not force a re-attach.
+                // A matching texture ID is only a necessary condition here, never the proof: the
+                // last hand-off and its confirmation above are what make the attachment trustworthy.
                 return;
+            }
+            handoffConfirmed = false;
+            if (version != cached) {
+                recordHandoff(target, version, depth);
+                return; // Iris's resizeIfNeeded sees the version change and re-attaches by itself.
             }
             int next = version == Integer.MAX_VALUE ? version - 1 : version + 1;
             if (versionField != null) {
                 write(versionField, target, next);
                 if (intValue(read(versionField, target)) == next) {
-                    depthHandoff.put(target, next);
+                    recordHandoff(target, next, depth);
                     return; // Version changed: Oculus re-attaches it in beginLevelRendering.
                 }
             }
@@ -213,6 +229,31 @@ public final class ShaderCompat {
                         + "（lane 深度重挂由缓存版本差触发；语义由缓存字段承担）");
             }
             write(cacheField, owner, version ^ 1);
+            recordHandoff(target, version, depth);
+        }
+
+        private void recordHandoff(RenderTarget target, int version, int depth) {
+            handoffTarget = target;
+            handoffVersion = version;
+            handoffDepth = depth;
+            handoffConfirmed = false;
+        }
+
+        /**
+         * Marks the pending hand-off consumed after Oculus passed its resize/re-attach point.
+         * If the begin aborted before that point the request stays unconfirmed, so the next begin
+         * forces a fresh version change instead of trusting a cache that was updated before the
+         * failure (or a texture ID that GL reused).
+         */
+        void confirmDepthHandoff() {
+            if (handoffTarget == null || handoffConfirmed) {
+                return;
+            }
+            Field cacheField = member(owner == null ? null : owner.getClass(), "cachedDepthBufferVersion");
+            if (cacheField != null && intValue(read(cacheField, owner)) == handoffVersion
+                    && intValue(field(owner, "currentDepthTexture")) == handoffDepth) {
+                handoffConfirmed = true;
+            }
         }
 
         /** Compact depth hand-off state for one-shot lane failure diagnostics. */

@@ -108,8 +108,13 @@ public final class ViewScope {
 
     public static void afterColorClear() {
         Pass pass = active;
-        if (pass != null && pass.pipeline != null && (pass.switched || pass.fullColorClear)) {
-            pass.pipeline.history.restoreAfterColorClear(pass.pipeline, pass.view, pass.fullColorClear);
+        if (pass != null && pass.pipeline != null) {
+            if (pass.switched || pass.fullColorClear) {
+                pass.pipeline.history.restoreAfterColorClear(pass.pipeline, pass.view, pass.fullColorClear);
+            }
+            // resizeIfNeeded and the depth re-attach have run: the hand-off requested at begin HEAD
+            // either reached Oculus's owned framebuffers or the begin aborted before this point.
+            pass.pipeline.colors.confirmDepthHandoff();
         }
         // main.bindWrite(true) has run but isMainBound is not assigned yet: resizeIfNeeded and the
         // depth re-attach are done. This is the first point where the lane FBO can be checked after
