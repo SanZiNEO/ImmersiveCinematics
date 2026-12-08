@@ -144,6 +144,14 @@ public final class CaptureHub {
     private int fboId = -1;
     private int texId = -1;
 
+    /**
+     * 捕获目标创建失败后的重试时刻（{@link System#nanoTime()}；0 = 无退避）。
+     *
+     * <p>失败时保持 {@code fboId = -1} 并把内部规格清 0；退避窗口内不再重建，
+     * 避免逐帧创建失败、逐帧增代与逐帧通知。</p>
+     */
+    private long fboRetryAfterNanos;
+
     /** 纹理格式代数：捕获目标每次重建（含首次创建）加一；租约据此判断格式身份。 */
     private long textureGeneration;
 
@@ -244,8 +252,17 @@ public final class CaptureHub {
                 return;
             }
 
-            if (fboId == -1 || w != captureWidth || h != captureHeight || fps != captureFps) {
-                rebuild(w, h, fps, cpuNeed);
+            if (fboId <= 0 || w != captureWidth || h != captureHeight || fps != captureFps) {
+                if (fboId <= 0 && fboRetryAfterNanos != 0L && now - fboRetryAfterNanos < 0L) {
+                    // 上次创建捕获目标失败后的退避窗口：不重复创建 / 增代 / 通知。
+                    if (gpuNeed) gpuFrames.onTextureUnavailable();
+                    return;
+                }
+                if (!rebuild(w, h, fps, cpuNeed)) {
+                    fboRetryAfterNanos = now + LOG_INTERVAL_MS * 1_000_000L;
+                    if (gpuNeed) gpuFrames.onTextureUnavailable();
+                    return;
+                }
             }
 
             captureFrame(mc, now, w, h, cpuNeed, gpuNeed);
@@ -327,7 +344,12 @@ public final class CaptureHub {
                 if (buffer == null) return;
             }
 
-            blitToFbo(main, w, h);
+            if (!blitToFbo(main, w, h)) {
+                // 目标被 blitToFbo 判废时立刻进入退避重建窗口，避免逐帧增代 / 通知。
+                if (fboId <= 0) fboRetryAfterNanos = now + LOG_INTERVAL_MS * 1_000_000L;
+                if (gpuNeed) gpuFrames.onTextureUnavailable();
+                return;
+            }
 
             // 先把这一帧的纹理交给 GPU 租约；CPU 读回是否存在不影响它。
             if (gpuNeed) gpuFrames.onTexture(texId, w, h, textureGeneration, now);
@@ -341,11 +363,20 @@ public final class CaptureHub {
                 if (buffer == null) return;
             }
 
+            int write = pboWriteIndex;
+            if (pboIds[write] <= 0 || fboId <= 0) {
+                // blitToFbo 已在同一帧校验过目标完整（READ/DRAW 绑定指向同一个 FBO 对象），
+                // 这里只需拒绝无效名字，不再多做完整性查询；本帧不写槽、不交付。
+                ErrorLog.logRateLimited("Capture", "capture-readback", LOG_INTERVAL_MS,
+                        "读回资源无效（PBO=" + pboIds[write] + "，FBO=" + fboId + "）："
+                                + w + "x" + h + "@" + captureFps + " 本帧跳过");
+                return;
+            }
+
             prevReadFbo = GL30.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
             prevPackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
             readbackStateSaved = true;
 
-            int write = pboWriteIndex;
             GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, pboIds[write]);
             GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, fboId);
             GL30.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
@@ -388,8 +419,23 @@ public final class CaptureHub {
         return buffer;
     }
 
-    /** 主 RT → 固定规格 FBO，并把 alpha 统一刷成 1；结束后恢复 READ/DRAW、color mask、clear color。 */
-    private void blitToFbo(RenderTarget main, int w, int h) {
+    /**
+     * 主 RT → 固定规格 FBO，并把 alpha 统一刷成 1。
+     *
+     * <p>绑定后先校验源与目标 FBO 的完整性：任一侧不完整就跳过本帧的 blit 与 alpha clear，
+     * 不制造额外 GL 错误。源（主 RT）不完整只跳过本帧；自己的目标损坏则同帧删除（ids 归 -1），
+     * 交给重建路径带退避地重建。结束后恢复 READ/DRAW、color mask、clear color。</p>
+     *
+     * @return {@code false} 表示本帧没有可发布的画面
+     */
+    private boolean blitToFbo(RenderTarget main, int w, int h) {
+        if (fboId <= 0 || texId <= 0 || main.frameBufferId < 0) {
+            ErrorLog.logRateLimited("Capture", "capture-blit", LOG_INTERVAL_MS,
+                    "捕获 blit 跳过：目标资源无效（FBO=" + fboId + "，纹理=" + texId
+                            + "，主 FBO=" + main.frameBufferId + "）");
+            return false;
+        }
+
         int prevReadFbo = GL30.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int prevDrawFbo = GL30.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -409,7 +455,26 @@ public final class CaptureHub {
 
             try {
                 GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
+                int readStatus = GL30.glCheckFramebufferStatus(GL30.GL_READ_FRAMEBUFFER);
                 GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, fboId);
+                int drawStatus = GL30.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER);
+                if (readStatus != GL30.GL_FRAMEBUFFER_COMPLETE
+                        || drawStatus != GL30.GL_FRAMEBUFFER_COMPLETE) {
+                    ErrorLog.logRateLimited("Capture", "capture-blit", LOG_INTERVAL_MS,
+                            "捕获 blit 跳过：源 FBO 状态=0x" + Integer.toHexString(readStatus)
+                                    + "，目标 FBO 状态=0x" + Integer.toHexString(drawStatus)
+                                    + "（" + w + "x" + h + "@" + captureFps + "）");
+                    if (drawStatus != GL30.GL_FRAMEBUFFER_COMPLETE) {
+                        // 自己的目标损坏：先让所有 GPU 租约丢掉这个纹理名与代数，再删除 GL 目标，
+                        // 与 rebuild / close 的“先失效后释放”一致；否则删除后仍发布已删除的 textureId。
+                        long generation = ++textureGeneration;
+                        gpuFrames.onTextureFormatChanged(0, 0, generation);
+                        GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+                        deleteFbo();
+                    }
+                    return false;
+                }
+
                 GL30.glBlitFramebuffer(0, 0, main.viewWidth, main.viewHeight,
                         0, 0, w, h,
                         GL11.GL_COLOR_BUFFER_BIT, GL11.GL_LINEAR);
@@ -418,6 +483,7 @@ public final class CaptureHub {
                 GL11.glColorMask(false, false, false, true);
                 GL11.glClearColor(0f, 0f, 0f, 1f);
                 GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+                return true;
             } finally {
                 GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
                 GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
@@ -434,6 +500,11 @@ public final class CaptureHub {
      *         {@code false} 表示未交付，调用方负责 {@link #recycle(byte[])}
      */
     private boolean deliver(byte[] buffer, int read, int w, int h) {
+        if (pboIds[read] <= 0) {
+            // 名字无效时 glMapBuffer 会生成 GL_INVALID_OPERATION 并留到下一帧的入口检测，
+            // 直接按“未交付”处理，调用方负责回收缓冲。
+            return false;
+        }
         int prevPackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
         GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, pboIds[read]);
         ByteBuffer mapped = null;
@@ -502,16 +573,17 @@ public final class CaptureHub {
     /**
      * 规格重建：代数加一、旧纹理先失效，再删旧 FBO/PBO、建新、按需建读回资源并通知消费者。
      *
+     * <p>新目标创建失败时返回 {@code false}：不发布新尺寸、不建读回资源、不通知消费者，
+     * 并把内部规格清 0 让下一帧（带退避）重建。</p>
+     *
      * @param cpuReadback 本帧是否有 CPU 消费者需要帧；{@code false} 时不建 PBO / 缓冲池
+     * @return {@code true} 表示新 FBO 已就绪并完成通知
      */
-    private void rebuild(int w, int h, int fps, boolean cpuReadback) {
+    private boolean rebuild(int w, int h, int fps, boolean cpuReadback) {
         // 代数与“无帧”必须先于 deleteFbo 生效：渲染线程上的旧租约从这一刻起只读到 0，
         // 不会拿即将删除的纹理名继续画。
         long generation = ++textureGeneration;
-        captureWidth = w;
-        captureHeight = h;
-        captureFps = fps;
-        gpuFrames.onTextureFormatChanged(w, h, generation);
+        gpuFrames.onTextureFormatChanged(0, 0, generation);
 
         deleteFbo();
         deletePbos();
@@ -520,7 +592,22 @@ public final class CaptureHub {
         poolBytes = -1;
         pool.clear();
 
-        initFbo(w, h);
+        if (!initFbo(w, h, fps)) {
+            // 失败态原子化：不发布新规格、不建读回、不通知消费者。
+            captureWidth = 0;
+            captureHeight = 0;
+            captureFps = 0;
+            Arrays.fill(slotValid, false);
+            pboWriteIndex = 0;
+            return false;
+        }
+
+        captureWidth = w;
+        captureHeight = h;
+        captureFps = fps;
+        gpuFrames.onTextureFormatChanged(w, h, generation);
+        fboRetryAfterNanos = 0L;
+
         if (cpuReadback) {
             initReadback(w, h);
         } else {
@@ -537,6 +624,7 @@ public final class CaptureHub {
                         "消费者 onCaptureFormatChanged 回调异常：" + c.getClass().getName(), e);
             }
         }
+        return true;
     }
 
     /** 建 PBO 环与 {@value #POOL_SIZE} 个本规格读回缓冲；只在有 CPU 需求时调用。 */
@@ -567,9 +655,17 @@ public final class CaptureHub {
 
     // ===== GL 资源 =====
 
-    /** 建固定规格的 RGBA8 FBO 与颜色附件纹理（GL_LINEAR 缩放）；结束后恢复 FBO / 纹理 / clear color 绑定。 */
-    private void initFbo(int w, int h) {
-        int prevFbo = GL30.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+    /**
+     * 建固定规格的 RGBA8 FBO 与颜色附件纹理（GL_LINEAR 缩放）。
+     *
+     * <p>只绑 DRAW 一侧，不碰 READ；被改变的 DRAW 绑定、纹理绑定与 clear color 在 finally 中
+     * 恢复（含失败与异常路径）。attach 后先校验 DRAW 完整性，仅完整时才 clear。</p>
+     *
+     * @return {@code false} 表示创建失败：已删除部分创建的资源（ids 归 -1）且没有执行 clear；
+     *         调用方不得发布新规格，也不得按新规格建读回资源
+     */
+    private boolean initFbo(int w, int h, int fps) {
+        int prevDrawFbo = GL30.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int prevTex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FloatBuffer clearColorBuf = stack.mallocFloat(4);
@@ -579,25 +675,55 @@ public final class CaptureHub {
             float prevClearB = clearColorBuf.get(2);
             float prevClearA = clearColorBuf.get(3);
 
-            texId = GL11.glGenTextures();
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texId);
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, w, h, 0,
-                    GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, 0);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+            try {
+                int tex = GL11.glGenTextures();
+                if (tex == 0) {
+                    ErrorLog.logRateLimited("Capture", "capture-fbo-incomplete", LOG_INTERVAL_MS,
+                            "捕获目标纹理创建失败（glGenTextures 返回 0）：" + w + "x" + h + "@" + fps
+                                    + "，本帧跳过");
+                    return false;
+                }
+                texId = tex;
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, texId);
+                GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, w, h, 0,
+                        GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, 0);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
 
-            fboId = GL30.glGenFramebuffers();
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fboId);
-            GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0,
-                    GL11.GL_TEXTURE_2D, texId, 0);
-            GL11.glClearColor(0f, 0f, 0f, 1f);
-            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+                int fbo = GL30.glGenFramebuffers();
+                if (fbo == 0) {
+                    ErrorLog.logRateLimited("Capture", "capture-fbo-incomplete", LOG_INTERVAL_MS,
+                            "捕获目标 FBO 创建失败（glGenFramebuffers 返回 0）：" + w + "x" + h + "@" + fps
+                                    + "，本帧跳过");
+                    deleteFbo();
+                    return false;
+                }
+                fboId = fbo;
+                GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, fboId);
+                GL30.glFramebufferTexture2D(GL30.GL_DRAW_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0,
+                        GL11.GL_TEXTURE_2D, texId, 0);
 
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFbo);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex);
-            GL11.glClearColor(prevClearR, prevClearG, prevClearB, prevClearA);
+                int status = GL30.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER);
+                if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
+                    ErrorLog.logRateLimited("Capture", "capture-fbo-incomplete", LOG_INTERVAL_MS,
+                            "捕获目标 FBO 不完整（glCheckFramebufferStatus=0x"
+                                    + Integer.toHexString(status) + "）：" + w + "x" + h + "@" + fps
+                                    + "，本帧跳过");
+                    GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+                    deleteFbo();
+                    return false;
+                }
+
+                GL11.glClearColor(0f, 0f, 0f, 1f);
+                GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+                return true;
+            } finally {
+                GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex);
+                GL11.glClearColor(prevClearR, prevClearG, prevClearB, prevClearA);
+            }
         }
     }
 

@@ -33,7 +33,9 @@ import org.slf4j.Logger;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 多 lane 渲染底层：每个 lane 一个独立相机姿态 + 内容开关，复用原版 {@code LevelRenderer.renderLevel}
@@ -60,6 +62,16 @@ public final class LaneRenderer {
 
     /** lane 渲染失败的限频间隔（毫秒）：失败逐帧复现，不限频会刷屏。 */
     private static final long FAILURE_LOG_INTERVAL_MS = 5000L;
+
+    /** 单条 lane 失败后退避的基础间隔 / 上限（毫秒）；指数退避有界重探。 */
+    private static final long RETRY_BASE_MS = 1000L;
+    private static final long RETRY_MAX_MS = 30000L;
+
+    /** 非 1286 的渲染失败连续达到该次数才熔断；1286 / FBO 不完整单次即熔断。 */
+    private static final int CONSECUTIVE_FAILURE_LIMIT = 3;
+
+    /** 指数退避最大档位（1s 起翻倍，最高 32s，再夹到 RETRY_MAX_MS）。 */
+    private static final int MAX_BACKOFF_SHIFT = 6;
 
     /** 全局单例接入点（渲染线程访问）。 */
     public static final LaneRenderer INSTANCE = new LaneRenderer();
@@ -126,6 +138,13 @@ public final class LaneRenderer {
         private CameraLease lease;
         /** 无租约时的回退剔除槽（惰性创建、跨帧持有、停播归还池）；有租约时由租约持有。 */
         private LaneCullSlot cull;
+        /** 失败熔断：重探时刻（nanoTime；0 = 未熔断）、连续失败数、退避档位。 */
+        private long retryAtNanos;
+        private int consecutiveFailures;
+        private int backoffSteps;
+        /** 熔断记账时的离屏缓冲代际 / 视角键：任一变化即允许立即重探。 */
+        private int failureGeneration = -1;
+        private String failureViewKey;
 
         /** 该 lane 的独立原版相机实例（生命周期 = 槽位，跨帧复用）。 */
         public Camera camera() {
@@ -181,6 +200,8 @@ public final class LaneRenderer {
     private int activeCount;
     private Sink sink;
     private RenderTarget target;
+    /** 共享 lane FBO 的重建代际：创建 / resize 时递增，用于重置失败熔断。 */
+    private int targetGeneration;
     /** lane 级调色的输出缓冲（有 lane 级调色时才创建；与 {@link #target} 同尺寸 / 同重建口径）。 */
     private RenderTarget adjustTarget;
     /** 光影模组（Iris / Oculus）存在性；{@code null} = 未检测。只用于诊断。 */
@@ -311,6 +332,7 @@ public final class LaneRenderer {
                 lane.cull = null;
             }
             lane.lease = null;
+            resetFailure(lane);
             byCamera.remove(lane.camera);
             activeCount--;
         }
@@ -542,6 +564,10 @@ public final class LaneRenderer {
             reportLaneFailure(captureId, "lane 缓冲没有颜色纹理（纹理名 = 0）", null);
             return new LaneOutput(fbo, false);
         }
+        // 失败熔断中：本帧不重撞 GL，等退避窗口到期或有界重探；其他 lane 不受影响。
+        if (failureBlocked(lane)) {
+            return new LaneOutput(fbo, false);
+        }
         // 本 lane 的 GL 错误从零开始计：先清掉进入前的积压（别的模块 / 上一条 lane 留下的）。
         drainGlErrors();
 
@@ -575,9 +601,13 @@ public final class LaneRenderer {
             } else {
                 fbo.bindWrite(true);
             }
-            // FBO 不完整（附件丢失 / 重建失败 / 尺寸非法）→ 驱动会丢掉绘制、留下未写内容：连画都不画，直接判失败。
-            if (GlStateManager.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE) {
-                reportLaneFailure(captureId, "lane FBO 不完整（GL_FRAMEBUFFER_COMPLETE 校验未过）", null);
+            // FBO 不完整 / 深度附件缺失（附件丢失 / 重建失败 / 尺寸非法）→ 驱动会丢掉绘制、留下未写内容：
+            // 连画都不画，直接判失败。
+            int initialStatus = framebufferStatus(fbo);
+            if (fbo.getDepthTextureId() <= 0 || initialStatus != GL30.GL_FRAMEBUFFER_COMPLETE) {
+                noteFailure(lane, false, true);
+                reportLaneFailure(captureId, "lane FBO 不完整或缺少深度附件，未开始绘制 — "
+                        + describeFramebuffer(fbo, "渲染前（begin 之前；Iris 尚未改深度附件）"), null);
                 return new LaneOutput(fbo, false);
             }
 
@@ -638,20 +668,75 @@ public final class LaneRenderer {
             renderer.renderLevel(poseStack, partialTick, nanoTime, false, camera, gameRenderer,
                     lightTexture, projection);
 
+            // renderLevel 返回后先做一次真实现场采样：GL 错误、实际 READ/DRAW、本阶段目标（lane FBO）
+            // 的完整性。begin 内的失败记录随后再取——即使 begin 已失败，也要把世界阶段追加的 1286 /
+            // 不完整并进来，不能直接返回丢掉后半段证据。只查本阶段实际使用的 lane FBO，不向其他目标外推。
+            GlErrors worldErrors = drainGlErrors();
+            int boundRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+            int boundDraw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+            int worldStatus = framebufferStatus(fbo);
+            boolean worldIncomplete = worldStatus != GL30.GL_FRAMEBUFFER_COMPLETE;
+            // beginLevelRendering 内部（清屏 / 阴影 / 深度重挂）已经完成的绘制不能在这里撤销；
+            // 但第一处失败已经被采样，下面与现场采样合并后跳过描边、调色与合成，避免继续往坏 FBO 画。
+            ViewScope.LaneIntegrity integrity = ViewScope.takeLaneIntegrityFailure();
+            if (integrity != null || worldErrors.any() || worldIncomplete) {
+                boolean invalidFramebuffer = worldErrors.invalidFramebuffer();
+                boolean incompleteFramebuffer = worldIncomplete;
+                String detail;
+                if (integrity != null) {
+                    // 保留最早的 begin 内诊断，只追加世界阶段的新证据与当时的真实绑定。
+                    invalidFramebuffer |= integrity.invalidFramebuffer();
+                    incompleteFramebuffer |= integrity.incompleteFramebuffer();
+                    detail = integrity.detail() + "；世界阶段 " + worldErrors.describe();
+                    if (worldIncomplete) {
+                        detail += String.format(Locale.ROOT, "；lane FBO 状态 0x%04X%s",
+                                worldStatus, framebufferStatusName(worldStatus));
+                    }
+                    detail += "；renderLevel 返回时实际绑定 read=" + boundRead + " draw=" + boundDraw
+                            + "（lane FBO id=" + fbo.frameBufferId + "）";
+                } else {
+                    detail = worldErrors.describe() + "；"
+                            + describeFramebuffer(fbo, "renderLevel 返回后 / 描边前");
+                }
+                noteFailure(lane, invalidFramebuffer, incompleteFramebuffer);
+                reportLaneFailure(captureId, "lane 渲染失败（begin 内 / 世界阶段），已跳过描边/调色/合成 — "
+                        + detail, null);
+                return new LaneOutput(fbo, false);
+            }
+
+            // 描边实际写的是「当时绑定的 DRAW」；上面的状态检查只临时绑 DRAW 校验 fbo 后原样恢复，
+            // 不保证 Oculus 最终留下的是这个目标。这里重新取一次真实绑定，只在确有差异时把 DRAW
+            // 拨回已验证的 lane FBO（READ 保持不动，避免误改读取目标），并同步视口；
+            // vanilla 正常路径（DRAW 已是 lane FBO）零写入。
+            int outlineDraw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+            if (outlineDraw != fbo.frameBufferId) {
+                GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, fbo.frameBufferId);
+                RenderSystem.viewport(0, 0, fbo.viewWidth, fbo.viewHeight);
+            }
+
             // lane 自包含：描边后处理已合成进共享 entityTarget，此刻 lane FBO 还绑着 → 立刻贴进本 lane 画面。
             renderer.doEntityOutline();
             // 描边后必须还原全局投影：doEntityOutline → blitToScreen 会把它改成正交矩阵（与进入前那次成对）。
             RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
-            // Don't replace good history with textures from a failed draw.
-            if (drainGlErrors()) {
-                reportLaneFailure(captureId, "lane 渲染产生 GL 错误（绘制可能被驱动丢弃，画面不可信）", null);
+            // 保护 lane 级调色（以及合成层对本 FBO 的读取）：描边后 FBO / GL 错误都不能带进下一步绘制。
+            GlErrors outlineErrors = drainGlErrors();
+            int outlineStatus = framebufferStatus(fbo);
+            if (outlineErrors.any() || outlineStatus != GL30.GL_FRAMEBUFFER_COMPLETE) {
+                noteFailure(lane, outlineErrors.invalidFramebuffer(), outlineStatus != GL30.GL_FRAMEBUFFER_COMPLETE);
+                reportLaneFailure(captureId, "lane 描边阶段失败，已跳过调色/合成 — "
+                        + outlineErrors.describe() + "；" + describeFramebuffer(fbo, "描边后 / 调色前"), null);
                 return new LaneOutput(fbo, false);
             }
             rendered = true;
         } catch (RuntimeException e) {
             FatalErrors.rethrowIfFatal(e);
-            // 渲染中途抛异常 = 本 lane 的画面未写 / 半写：判失败（合成层跳过），别把半截画面铺上屏
-            reportLaneFailure(captureId, "lane 渲染异常（画面未写 / 半写）", e);
+            // 渲染中途抛异常 = 本 lane 的画面未写 / 半写：判失败（合成层跳过），别把半截画面铺上屏。
+            // 异常路径在 finally 还原前采样，保留当时真实绑定 / FBO 状态。
+            GlErrors errors = drainGlErrors();
+            int status = framebufferStatus(fbo);
+            noteFailure(lane, errors.invalidFramebuffer(), status != GL30.GL_FRAMEBUFFER_COMPLETE);
+            reportLaneFailure(captureId, "lane 渲染异常（画面未写 / 半写）— " + errors.describe()
+                    + "；" + describeFramebuffer(fbo, "异常退出点 / 还原前"), e);
             return new LaneOutput(fbo, false);
         } finally {
             try {
@@ -679,6 +764,9 @@ public final class LaneRenderer {
             }
         }
 
+        // 本帧完整走到这里 = 渲染与描边都通过：失败计数归零，之前的退避不再影响后续帧。
+        resetFailure(lane);
+
         // 调试捕获（每相机 raw）：lane 渲染完成、调色之前读回原始 RGBA（ICINEMATICS_CAPTURE 门控，
         // 关闭时第一行即返回）；失败 lane 已在上一行返回，未写内容不捕获。
         LaneDebugCapture.onLaneRendered(captureId, fbo);
@@ -701,23 +789,95 @@ public final class LaneRenderer {
 
     /**
      * 清空 / 读取 GL 错误队列（至多 {@link #MAX_DRAINED_ERRORS} 条，防病态驱动下死循环）。
-     * 用法固定成对：{@link #renderLane} 进入时清积压（不归本 lane 的错误），渲染后再读——读到即失败。
-     *
-     * @return 是否读到过错误
+     * 用法固定成对：{@link #renderLane} 进入时清积压（不归本 lane 的错误），各绘制边界再读——
+     * 读到即失败。返回值保留首个错误码与是否含 1286，供熔断与详细告警区分。
      */
-    private static boolean drainGlErrors() {
-        boolean any = false;
+    static GlErrors drainGlErrors() {
+        int first = GL11.GL_NO_ERROR;
+        boolean invalidFramebuffer = false;
+        int count = 0;
         for (int i = 0; i < MAX_DRAINED_ERRORS; i++) {
-            if (GL11.glGetError() == GL11.GL_NO_ERROR) {
+            int error = GL11.glGetError();
+            if (error == GL11.GL_NO_ERROR) {
                 break;
             }
-            any = true;
+            if (count == 0) {
+                first = error;
+            }
+            invalidFramebuffer |= error == GL30.GL_INVALID_FRAMEBUFFER_OPERATION;
+            count++;
         }
-        return any;
+        return new GlErrors(first, invalidFramebuffer, count);
+    }
+
+    /** GL 错误队列的一次采样（限 {@link #MAX_DRAINED_ERRORS} 条，上限不丢）。 */
+    record GlErrors(int first, boolean invalidFramebuffer, int count) {
+        boolean any() {
+            return count > 0;
+        }
+
+        String describe() {
+            if (count == 0) {
+                return "无 GL 错误";
+            }
+            String capped = count >= MAX_DRAINED_ERRORS ? "（已达单次读取上限）" : "";
+            return String.format(Locale.ROOT, "GL 错误 %d 条%s，首个=0x%04X%s", count, capped, first,
+                    invalidFramebuffer ? "，含 GL_INVALID_FRAMEBUFFER_OPERATION(0x0506)" : "");
+        }
+    }
+
+    /**
+     * 只读检查一个 FBO 的完整性（只临时改 DRAW 绑定并原样恢复）。每次调用都是状态查询，无读回。
+     *
+     * @return {@code glCheckFramebufferStatus} 结果；FBO id 无效时返回 0
+     */
+    static int framebufferStatus(RenderTarget buffer) {
+        if (buffer == null || buffer.frameBufferId <= 0) {
+            return 0;
+        }
+        int previousDraw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        try {
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, buffer.frameBufferId);
+            return GL30.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER);
+        } finally {
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousDraw);
+        }
+    }
+
+    /**
+     * 失败现场的一次性完整描述：真实 status 十六进制、宽高、color/depth 纹理 id、
+     * 采样时实际绑定的 read/draw id，并明确「检查的是哪个 FBO」与「哪个时点」。
+     */
+    static String describeFramebuffer(RenderTarget buffer, String moment) {
+        int read = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int draw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int id = buffer == null ? 0 : buffer.frameBufferId;
+        int status = framebufferStatus(buffer);
+        String size = buffer == null ? "n/a" : buffer.width + "x" + buffer.height;
+        int color = buffer == null ? 0 : buffer.getColorTextureId();
+        int depth = buffer == null ? 0 : buffer.getDepthTextureId();
+        return String.format(Locale.ROOT,
+                "%s：检查 lane FBO id=%d，status=0x%04X%s，size=%s，colorTex=%d，depthTex=%d，采样时绑定 read=%d draw=%d",
+                moment, id, status, framebufferStatusName(status), size, color, depth, read, draw);
+    }
+
+    private static String framebufferStatusName(int status) {
+        return switch (status) {
+            case GL30.GL_FRAMEBUFFER_COMPLETE -> " COMPLETE";
+            case GL30.GL_FRAMEBUFFER_UNDEFINED -> " UNDEFINED";
+            case GL30.GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT -> " INCOMPLETE_ATTACHMENT";
+            case GL30.GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT -> " MISSING_ATTACHMENT";
+            case GL30.GL_FRAMEBUFFER_INCOMPLETE_DRAW_BUFFER -> " INCOMPLETE_DRAW_BUFFER";
+            case GL30.GL_FRAMEBUFFER_INCOMPLETE_READ_BUFFER -> " INCOMPLETE_READ_BUFFER";
+            case GL30.GL_FRAMEBUFFER_UNSUPPORTED -> " UNSUPPORTED";
+            case GL30.GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE -> " INCOMPLETE_MULTISAMPLE";
+            default -> "";
+        };
     }
 
     /**
      * lane 渲染失败的限频告警：同一失败点 {@link #FAILURE_LOG_INTERVAL_MS} 一条，窗口内次数合并到下一次输出。
+     * 限频键按相机 id 分开：一条坏 lane 不吞掉其他 lane 的详细诊断。
      *
      * @param captureId 该 lane 的相机 id（合成层定位用；{@code null} 原样打印）
      * @param what      失败描述
@@ -725,7 +885,52 @@ public final class LaneRenderer {
      */
     private static void reportLaneFailure(String captureId, String what, Throwable t) {
         String message = "lane 渲染失败（该 lane 本帧不上屏，主画面保持基画面）：相机 " + captureId + " — " + what;
-        ErrorLog.logRateLimited("Render", "lane-render-failure", FAILURE_LOG_INTERVAL_MS, message, t);
+        ErrorLog.logRateLimited("Render", "lane-render-failure/" + captureId, FAILURE_LOG_INTERVAL_MS, message, t);
+    }
+
+    // ===== 失败熔断（per lane）=====
+
+    /** 是否处于退避窗口内；离屏缓冲 / 视角变化视为新会话，立即允许重探。 */
+    private boolean failureBlocked(Lane lane) {
+        if (lane.retryAtNanos == 0L) {
+            return false;
+        }
+        if (lane.failureGeneration != targetGeneration || !Objects.equals(lane.failureViewKey, lane.viewKey)) {
+            resetFailure(lane);
+            return false;
+        }
+        return System.nanoTime() < lane.retryAtNanos;
+    }
+
+    /**
+     * 记录一次 lane 渲染失败。1286 / FBO 不完整单次即熔断；其他失败连续
+     * {@link #CONSECUTIVE_FAILURE_LIMIT} 次才熔断。退避 1s 起、指数翻倍、上限 30s，到期只重探一帧。
+     */
+    private void noteFailure(Lane lane, boolean invalidFramebuffer, boolean incompleteFramebuffer) {
+        lane.consecutiveFailures = Math.min(lane.consecutiveFailures + 1, 100);
+        if (!invalidFramebuffer && !incompleteFramebuffer && lane.consecutiveFailures < CONSECUTIVE_FAILURE_LIMIT) {
+            return;
+        }
+        lane.backoffSteps = Math.min(lane.backoffSteps + 1, MAX_BACKOFF_SHIFT);
+        long delayMs = Math.min(RETRY_BASE_MS << (lane.backoffSteps - 1), RETRY_MAX_MS);
+        lane.retryAtNanos = System.nanoTime() + delayMs * 1_000_000L;
+        lane.failureGeneration = targetGeneration;
+        lane.failureViewKey = lane.viewKey;
+    }
+
+    private static void resetFailure(Lane lane) {
+        lane.retryAtNanos = 0L;
+        lane.consecutiveFailures = 0;
+        lane.backoffSteps = 0;
+        lane.failureGeneration = -1;
+        lane.failureViewKey = null;
+    }
+
+    /** 光影 pipeline 重建（Iris 自建 FBO 全部换新）时解除所有 lane 的熔断。 */
+    void resetFailures() {
+        for (int i = 0; i < lanes.size(); i++) {
+            resetFailure(lanes.get(i));
+        }
     }
 
     /**
@@ -748,9 +953,11 @@ public final class LaneRenderer {
         if (target == null) {
             target = new TextureTarget(width, height, true, Minecraft.ON_OSX);
             target.setFilterMode(GL11.GL_LINEAR);   // 合成层要缩放 / 取局部，缓冲默认 NEAREST 会锯齿
+            targetGeneration++;                     // 新缓冲 = 新会话：解除所有 lane 的失败熔断
         } else if (target.width != width || target.height != height) {
             target.resize(width, height, Minecraft.ON_OSX);
             target.setFilterMode(GL11.GL_LINEAR);   // resize 重建缓冲会把过滤重置回 NEAREST
+            targetGeneration++;
         }
         return target;
     }

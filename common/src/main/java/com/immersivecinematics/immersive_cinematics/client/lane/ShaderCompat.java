@@ -36,6 +36,9 @@ public final class ShaderCompat {
         }
     };
 
+    /** 仅用于「Iris 版本字段不可用，退回旧缓存交接」的一次性告警。 */
+    private static boolean laneDepthFallbackWarned;
+
     private ShaderCompat() {
     }
 
@@ -75,6 +78,8 @@ public final class ShaderCompat {
                 ColorHistoryCapture.deleteFramebuffers();
             }
         }
+        // A new pipeline re-creates Iris's framebuffers; give every lane a fresh render attempt.
+        LaneRenderer.INSTANCE.resetFailures();
     }
 
     static void releaseView(String view) {
@@ -129,6 +134,8 @@ public final class ShaderCompat {
         private final Buffer[] buffers;
         private final Map<?, ?> declarations;
         private final boolean shadow;
+        /** Target identity -> last real depth version observed here; detects resize even if versions collide. */
+        private final Map<RenderTarget, Integer> depthHandoff = new IdentityHashMap<>();
 
         Targets(Object owner, Object declarations, boolean shadow) {
             this.owner = owner;
@@ -151,13 +158,73 @@ public final class ShaderCompat {
                     || intValue(field(owner, "cachedHeight")) != height);
         }
 
-        void ensureDepthAttachment(RenderTarget target) {
-            // Iris compares versions, not texture IDs. Main and offscreen FBOs have independent versions.
-            if (owner != null && field(owner, "currentDepthTexture") instanceof Integer id
-                    && id != target.getDepthTextureId() && invoke(target, "iris$getDepthBufferVersion") instanceof Integer version
-                    && version.equals(field(owner, "cachedDepthBufferVersion"))) {
-                write(member(owner.getClass(), "cachedDepthBufferVersion"), owner, version ^ 1);
+        /**
+         * Makes Oculus re-attach {@code target}'s depth through its own bookkeeping
+         * ({@code resizeIfNeeded} compares {@code iris$depthBufferVersion}, then updates
+         * {@code currentDepthTexture} and every owned framebuffer).
+         *
+         * <p>Iris only re-attaches when the target's real version differs from
+         * {@code cachedDepthBufferVersion}. Main and the shared lane FBO unfortunately both start
+         * at version 0, so on the first lane pass (and after a resize that lands on the same
+         * number) the versions can be equal and the lane silently keeps the main depth texture.
+         * Bumping the target's own version is the supported hand-off; never rewrite Iris's cache
+         * here, because that would claim {@code currentDepthTexture} was replaced while it was not.
+         *
+         * <p>Texture IDs alone are not enough to trust the attachment: {@code RenderTarget.resize}
+         * deletes and re-creates the depth texture, and GL may hand back the same name. The memo of
+         * the last real version seen for this target makes such a resize visible even when the new
+         * version happens to equal {@code cachedDepthBufferVersion}.
+         */
+        void ensureDepthHandoff(RenderTarget target) {
+            Field cacheField = member(owner == null ? null : owner.getClass(), "cachedDepthBufferVersion");
+            if (cacheField == null || target == null) {
+                return;
             }
+            int cached = intValue(read(cacheField, owner));
+            Field versionField = member(target.getClass(), "iris$depthBufferVersion");
+            int version = versionField != null ? intValue(read(versionField, target))
+                    : intValue(invoke(target, "iris$getDepthBufferVersion"));
+            boolean attached = field(owner, "currentDepthTexture") instanceof Integer current
+                    && current == target.getDepthTextureId();
+            Integer last = depthHandoff.get(target);
+            if (version != cached) {
+                depthHandoff.put(target, version);
+                return; // Iris will re-attach this target's depth by itself.
+            }
+            if (attached && (last == null || last == version)) {
+                // First sight trusts the existing attachment; afterwards only a version that has not
+                // moved since the last observation is trusted (a resize always bumps the real version).
+                depthHandoff.put(target, version);
+                return;
+            }
+            int next = version == Integer.MAX_VALUE ? version - 1 : version + 1;
+            if (versionField != null) {
+                write(versionField, target, next);
+                if (intValue(read(versionField, target)) == next) {
+                    depthHandoff.put(target, next);
+                    return; // Version changed: Oculus re-attaches it in beginLevelRendering.
+                }
+            }
+            // Iris build without the MixinRenderTarget version field (or an inaccessible one):
+            // keep the legacy cache hand-off so main<->lane depth still gets re-attached.
+            if (!laneDepthFallbackWarned) {
+                laneDepthFallbackWarned = true;
+                LOGGER.warn("[shader-compat] iris$depthBufferVersion 不可用，退回 cachedDepthBufferVersion 交接"
+                        + "（lane 深度重挂由缓存版本差触发；语义由缓存字段承担）");
+            }
+            write(cacheField, owner, version ^ 1);
+        }
+
+        /** Compact depth hand-off state for one-shot lane failure diagnostics. */
+        String depthState(RenderTarget target) {
+            if (owner == null || target == null) {
+                return "irisDepth=n/a";
+            }
+            Object version = read(member(target.getClass(), "iris$depthBufferVersion"), target);
+            return "irisDepth currentTex=" + intValue(field(owner, "currentDepthTexture"))
+                    + " cachedVer=" + intValue(field(owner, "cachedDepthBufferVersion"))
+                    + " targetDepthTex=" + target.getDepthTextureId()
+                    + " targetVer=" + (version instanceof Number number ? number.intValue() : -1);
         }
 
         Buffer get(int index) {
