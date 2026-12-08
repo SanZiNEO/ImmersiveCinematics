@@ -2,11 +2,50 @@ plugins {
     id 'java'
     id 'idea'
     id 'maven-publish'
-    id 'fabric-loom'
+    id 'fabric-loom' version '1.6-SNAPSHOT'
 }
+
+// 共享元信息（version / group / mod_* / license / description）唯一来源：仓库根 gradle.properties。
+// 本 target 的 gradle.properties 只保留加载器与 MC 版本属性，避免双份事实源。
+def sharedProps = new Properties()
+file('../../gradle.properties').withReader('UTF-8') { sharedProps.load(it) }
+
+project.version = sharedProps.getProperty('version')
+project.group = sharedProps.getProperty('group')
+project.description = sharedProps.getProperty('description')
+
+ext.mod_name = sharedProps.getProperty('mod_name')
+ext.mod_author = sharedProps.getProperty('mod_author')
+ext.mod_id = sharedProps.getProperty('mod_id')
+ext.license = sharedProps.getProperty('license')
+
 base {
     archivesName = "${mod_name}-fabric-${minecraft_version}"
 }
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(java_version.toInteger())
+    withSourcesJar()
+}
+
+// 四层结构：本 target 的加载器入口 + 共享 api / core / runtime 物理源码目录。
+sourceSets {
+    main {
+        java {
+            srcDir '../../api/src/main/java'
+            srcDir '../../core/src/main/java'
+            srcDir '../../runtimes/mc-1.20-1.21/src/main/java'
+        }
+        resources {
+            srcDir '../../runtimes/mc-1.20-1.21/src/main/resources'
+        }
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"
     mappings loom.officialMojangMappings()
@@ -14,16 +53,13 @@ dependencies {
     modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
     modImplementation "io.github.llamalad7:mixinextras-fabric:0.3.6"
     include "io.github.llamalad7:mixinextras-fabric:0.3.6"
-    implementation group: 'com.google.code.findbugs', name: 'jsr305', version: '3.0.1'
-    implementation project(":common")
-    // :api 源码随 :common 一起编译进本模块产物；此处仅提供编译期类型解析，不展开其二进制内容。
-    compileOnly project(":api")
-    compileOnly project(":core")
+    implementation 'com.google.code.findbugs:jsr305:3.0.1'
 }
 
 loom {
-    if (project(":common").file("src/main/resources/${mod_id}.accesswidener").exists()) {
-        accessWidenerPath.set(project(":common").file("src/main/resources/${mod_id}.accesswidener"))
+    def accessWidener = file("../../runtimes/mc-1.20-1.21/src/main/resources/${mod_id}.accesswidener")
+    if (accessWidener.exists()) {
+        accessWidenerPath.set(accessWidener)
     }
     mixin {
         defaultRefmapName.set("${mod_id}.refmap.json")
@@ -45,32 +81,52 @@ loom {
 }
 
 tasks.withType(JavaCompile).configureEach {
-    source(project(":common").sourceSets.main.allSource)
-    source(project(":api").sourceSets.main.allSource)
-    source(project(":core").sourceSets.main.allSource)
+    options.encoding = 'UTF-8'
+    options.release.set(java_version.toInteger())
 }
+
 tasks.withType(Javadoc).configureEach {
-    source(project(":common").sourceSets.main.allJava)
-    source(project(":api").sourceSets.main.allJava)
-    source(project(":core").sourceSets.main.allJava)
+    options.encoding = 'UTF-8'
+    options.addStringOption('Xdoclint:none', '-quiet')
 }
-tasks.named("sourcesJar", Jar) {
-    from(project(":common").sourceSets.main.allSource)
-    from(project(":api").sourceSets.main.allSource)
-    from(project(":core").sourceSets.main.allSource)
+
+processResources {
+    def expandProps = [
+            version                : project.version,
+            group                  : project.group,
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            fabric_version         : fabric_version,
+            fabric_loader_version  : fabric_loader_version,
+            mod_name               : mod_name,
+            mod_author             : mod_author,
+            mod_id                 : mod_id,
+            license                : license,
+            description            : project.description,
+            java_version           : java_version
+    ]
+
+    filesMatching(['pack.mcmeta', 'fabric.mod.json', '*.mixins.json']) {
+        expand expandProps
+    }
+    inputs.properties(expandProps)
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
 jar {
     exclude 'net/irisshaders/**'
+    from(file('../../LICENSE')) {
+        rename { "${it}_${mod_name}" }
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
 sourcesJar {
     exclude 'net/irisshaders/**'
-}
-
-processResources {
-    from project(":common").sourceSets.main.resources
+    from(file('../../LICENSE')) {
+        rename { "${it}_${mod_name}" }
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
 publishing {

@@ -1,0 +1,74 @@
+{
+  "targets": {
+    "forge-1.20.1": {
+      "enabled": true,
+      "loader": "forge",
+      "mc": "1.20.1",
+      "jdk": 17,
+      "runtime": "mc-1.20-1.21",
+      "auiEditor": true,
+      "dir": "targets/forge-1.20.1",
+      "task": "build"
+    },
+    "fabric-1.20.1": {
+      "enabled": true,
+      "loader": "fabric",
+      "mc": "1.20.1",
+      "jdk": 17,
+      "runtime": "mc-1.20-1.21",
+      "auiEditor": true,
+      "dir": "targets/fabric-1.20.1",
+      "task": "build"
+    },
+    "forge-1.12.2": {
+      "enabled": false,
+      "loader": "forge",
+      "mc": "1.12.2",
+      "jdk": 8,
+      "runtime": "mc-1.12",
+      "auiEditor": false,
+      "dir": "targets/forge-1.12.2",
+      "task": "build"
+    },
+    "neoforge-1.21.1": {
+      "enabled": false,
+      "loader": "neoforge",
+      "mc": "1.21.1",
+      "jdk": 21,
+      "runtime": "mc-1.20-1.21",
+      "auiEditor": true,
+      "dir": "targets/neoforge-1.21.1",
+      "task": "build"
+    },
+    "fabric-1.21.1": {
+      "enabled": false,
+      "loader": "fabric",
+      "mc": "1.21.1",
+      "jdk": 21,
+      "runtime": "mc-1.20-1.21",
+      "auiEditor": true,
+      "dir": "targets/fabric-1.21.1",
+      "task": "build"
+    },
+    "neoforge-26.x": {
+      "enabled": false,
+      "loader": "neoforge",
+      "mc": "26.x",
+      "jdk": 25,
+      "runtime": "mc-26",
+      "auiEditor": true,
+      "dir": "targets/neoforge-26.x",
+      "task": "build"
+    },
+    "fabric-26.x": {
+      "enabled": false,
+      "loader": "fabric",
+      "mc": "26.x",
+      "jdk": 25,
+      "runtime": "mc-26",
+      "auiEditor": true,
+      "dir": "targets/fabric-26.x",
+      "task": "build"
+    }
+  }
+}

@@ -69,3 +69,12 @@ plans/0.3.6/re/
 *交接*.md
 000.md
 *.pyc
+
+# --- 分发产物 ---
+/dist/
+
+# --- 独立 target 构建产物 ---
+targets/**/.gradle/
+targets/**/build/
+targets/**/run/
+targets/**/bin/
