@@ -21,6 +21,7 @@ plugins {
 }
 
 rootProject.name = 'immersive_cinematics'
+include("api")
 include("common")
 include("fabric")
 include("forge")

@@ -3,6 +3,7 @@ package com.immersivecinematics.immersive_cinematics.camera;
 import com.immersivecinematics.immersive_cinematics.api.BaseCameraProvider;
 import com.immersivecinematics.immersive_cinematics.api.CameraApi;
 import com.immersivecinematics.immersive_cinematics.api.CameraState;
+import com.immersivecinematics.immersive_cinematics.api.ClientScriptProvider;
 import com.immersivecinematics.immersive_cinematics.api.PlaybackApi;
 import com.immersivecinematics.immersive_cinematics.api.PlaybackListener;
 import com.immersivecinematics.immersive_cinematics.api.ScriptInfo;
@@ -13,6 +14,8 @@ import com.immersivecinematics.immersive_cinematics.control.ExitReason;
 import com.immersivecinematics.immersive_cinematics.script.CameraLane;
 import com.immersivecinematics.immersive_cinematics.script.CameraLaneComposite;
 import com.immersivecinematics.immersive_cinematics.script.CinematicScript;
+import com.immersivecinematics.immersive_cinematics.script.ScriptParser;
+import com.immersivecinematics.immersive_cinematics.script.ScriptParser.ScriptParseException;
 import com.immersivecinematics.immersive_cinematics.trigger.client.ClientScriptCache;
 import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 import com.immersivecinematics.immersive_cinematics.util.GameClock;
@@ -26,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * 相机门面：持有统一状态、双时钟与各播放组件，公开方法只转发；只读查询面见 {@link CameraApi}，
@@ -41,6 +45,9 @@ public class CameraManager implements CameraApi, PlaybackApi {
     /** 客户端单例。 */
     public static final CameraManager INSTANCE = new CameraManager();
 
+    /** {@code null} 提供者返回的无操作注销句柄（幂等且无副作用）。 */
+    private static final AutoCloseable NO_OP_CLOSEABLE = () -> {};
+
     // 组件（角色见类 javadoc）；声明顺序 = 构造顺序 = 依赖顺序
     private final CameraStateHolder stateHolder = new CameraStateHolder();
     private final GameClock gameClock = new GameClock();
@@ -55,6 +62,13 @@ public class CameraManager implements CameraApi, PlaybackApi {
     private final FrameDriver frameDriver = new FrameDriver(registry, previewChannel, gameClock, previewClock,
             ledger, lifecycle, directControlBase, this::refreshCameraState);
     private final ClientEntityProbe entityProbe = new ClientEntityProbe(registry);
+
+    /**
+     * 本地脚本提供者（注册顺序 = 查询顺序，同一提供者对象只登记一次）。写方 =
+     * {@link #registerScriptProvider}；读方 = 缓存未命中的 {@link #play}。{@link CopyOnWriteArrayList}
+     * 保证提供者回调期间发生的注册 / 注销不打断正在进行的遍历。
+     */
+    private final CopyOnWriteArrayList<ScriptProviderRegistration> scriptProviders = new CopyOnWriteArrayList<>();
 
     private CameraManager() {
         previewChannel.bindLifecycle(lifecycle);
@@ -122,16 +136,83 @@ public class CameraManager implements CameraApi, PlaybackApi {
     /**
      * {@inheritDoc}
      *
-     * <p>脚本取自客户端缓存（{@link ClientScriptCache}）；未缓存的 id 直接 {@code -1}。
-     * 底层 {@code 0}（被拒绝）在此统一折为 {@code -1}，因此调用方只会看到 {@code 1} / {@code 2} / {@code -1}。
+     * <p>解析顺序：先查服务端下发的客户端缓存（{@link ClientScriptCache}，命中即用，不询问提供者）；
+     * 未命中再按注册顺序询问 {@link #registerScriptProvider 本地脚本提供者}，首个返回可解析 JSON 的生效；
+     * 均未命中直接 {@code -1}。提供者结果不写入缓存，{@link #scripts()} 仍只列服务端下发的那一份。
+     * 底层 {@code 0}（被拒绝，例如不在世界）在此统一折为 {@code -1}，因此调用方只会看到 {@code 1} / {@code 2} / {@code -1}。
      */
     @Override
     public int play(String scriptId, String instanceId) {
         if (scriptId == null || scriptId.isBlank()) return -1;
         CinematicScript script = ClientScriptCache.getScript(scriptId);
+        if (script == null) script = resolveFromScriptProviders(scriptId);
         if (script == null) return -1;
         int result = playCinematic(script, instanceId == null ? "" : instanceId);
         return result == 0 ? -1 : result;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>只解析调用方给的 JSON，不读缓存、不询问提供者、也不写缓存。起播走与 {@link #play} 相同的
+     * {@link #playCinematic(CinematicScript, String)} 入口，因此返回码 / 排队 / 打断语义完全一致；
+     * try 只包住解析，起播自身抛出的异常不会被误报成解析失败。
+     */
+    @Override
+    public int playJson(String scriptJson, String instanceId) {
+        if (scriptJson == null || scriptJson.isBlank()) return -1;
+        CinematicScript script;
+        try {
+            script = ScriptParser.parse(scriptJson);
+        } catch (ScriptParseException e) {
+            ErrorLog.logRateLimited("Playback", "PlaybackApi.playJson", 5000L,
+                    "playJson 解析脚本 JSON 失败", e);
+            return -1;
+        }
+        int result = playCinematic(script, instanceId == null ? "" : instanceId);
+        return result == 0 ? -1 : result;
+    }
+
+    /**
+     * 按注册顺序询问本地脚本提供者：首个返回非空 JSON 且解析成功的提供者生效。
+     * 单个提供者抛错被其注册句柄隔离（见 {@link ScriptProviderRegistration#resolveJson}）；JSON 解析失败
+     * 只跳过该提供者，继续尝试下一个。仅客户端主线程调用（起播链路）。
+     *
+     * @return 解析成功的脚本；无可用提供者结果时 {@code null}
+     */
+    private CinematicScript resolveFromScriptProviders(String scriptId) {
+        // CopyOnWriteArrayList 的迭代器 = 注册表快照：回调期间的注册 / 注销不会抛 ConcurrentModificationException
+        for (ScriptProviderRegistration registration : scriptProviders) {
+            String json = registration.resolveJson(scriptId);
+            if (json == null || json.isBlank()) continue;
+            try {
+                return ScriptParser.parse(json);
+            } catch (ScriptParseException e) {
+                ErrorLog.logRateLimited("Playback", "PlaybackApi.scriptProviderParse", 5000L,
+                        "本地脚本提供者返回的 JSON 解析失败: id=" + scriptId, e);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>线程 = 客户端主线程（注册表是起播链路的读取方）；{@code null} 返回无操作句柄。
+     * 同一提供者对象重复注册复用已有条目并返回原句柄（顺序不变）；已注销的条目不再复用，因此注销后
+     * 重新注册会落到列表末尾，且旧句柄只认自己那份注册。
+     */
+    @Override
+    public AutoCloseable registerScriptProvider(ClientScriptProvider provider) {
+        if (provider == null) return NO_OP_CLOSEABLE;
+        // 主线程契约下无需加锁：遍历快照里找到已注销条目不可能（close 先置 closed 再移除），
+        // 但 matches 仍显式排除 closed，避免与外部线程注销的竞态误复用。
+        for (ScriptProviderRegistration registration : scriptProviders) {
+            if (registration.matches(provider)) return registration;
+        }
+        ScriptProviderRegistration registration = new ScriptProviderRegistration(provider);
+        scriptProviders.add(registration);
+        return registration;
     }
 
     @Override
@@ -372,5 +453,49 @@ public class CameraManager implements CameraApi, PlaybackApi {
     /** 重建统一快照：值 = 覆盖链输出；无活跃实例 / 无活跃 Base 时置 {@code null}（读侧据此回落玩家相机）。 */
     private void refreshCameraState() {
         stateHolder.setSnapshot(registry.isActive() ? coverChain.snapshot() : null);
+    }
+
+    /**
+     * 一次 {@link #registerScriptProvider} 注册的句柄：提供者调用异常在此隔离；注销按<b>本次注册对象</b>
+     * 身份移除（不按提供者匹配），因此旧句柄不会误删之后重新注册的同一提供者；重复 {@code close()} 无副作用。
+     * 同一提供者对象在未注销期间重复注册复用本对象（见 {@link #matches}）。读方 = 起播链路（客户端主线程）；
+     * {@code closed} 用 volatile 以兼容外部线程发起的注销。
+     */
+    private final class ScriptProviderRegistration implements AutoCloseable {
+
+        private final ClientScriptProvider provider;
+        private volatile boolean closed;
+
+        ScriptProviderRegistration(ClientScriptProvider provider) {
+            this.provider = provider;
+        }
+
+        /** 本次注册是否仍可代表 {@code candidate}（按对象身份，且未注销）。 */
+        boolean matches(ClientScriptProvider candidate) {
+            return !closed && provider == candidate;
+        }
+
+        /**
+         * 询问提供者；已注销视为未命中。提供者抛出的运行时异常被隔离（限频记录后视为未命中），
+         * 让调用链继续尝试下一个提供者；{@code null} / 空白同样表示未命中。
+         */
+        String resolveJson(String scriptId) {
+            if (closed) return null;
+            try {
+                return provider.resolveScriptJson(scriptId);
+            } catch (RuntimeException e) {
+                ErrorLog.logRateLimited("Playback", "PlaybackApi.scriptProvider", 5000L,
+                        "本地脚本提供者解析失败: id=" + scriptId, e);
+                return null;
+            }
+        }
+
+        /** 幂等注销本次注册：只移除本对象，之后重新注册的同一提供者不受影响。 */
+        @Override
+        public void close() {
+            if (closed) return;
+            closed = true;
+            scriptProviders.remove(this);
+        }
     }
 }

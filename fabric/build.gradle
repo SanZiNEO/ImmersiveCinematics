@@ -16,6 +16,8 @@ dependencies {
     include "io.github.llamalad7:mixinextras-fabric:0.3.6"
     implementation group: 'com.google.code.findbugs', name: 'jsr305', version: '3.0.1'
     implementation project(":common")
+    // :api 源码随 :common 一起编译进本模块产物；此处仅提供编译期类型解析，不展开其二进制内容。
+    compileOnly project(":api")
 }
 
 loom {
@@ -43,12 +45,16 @@ loom {
 
 tasks.withType(JavaCompile).configureEach {
     source(project(":common").sourceSets.main.allSource)
+    source(project(":api").sourceSets.main.allSource)
 }
 tasks.withType(Javadoc).configureEach {
     source(project(":common").sourceSets.main.allJava)
+    source(project(":api").sourceSets.main.allJava)
 }
 tasks.named("sourcesJar", Jar) {
     from(project(":common").sourceSets.main.allSource)
+    from(project(":api").sourceSets.main.allSource)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
 jar {

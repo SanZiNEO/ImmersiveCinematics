@@ -1,0 +1,33 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+base {
+    archivesName = "${mod_name}-api"
+}
+
+// 唯一例外：BaseCameraProvider 的方法签名引用 CameraState，而 common 中的 CameraState
+// 组件类型是 net.minecraft.world.phys.Vec3，无法在零 MC 依赖的 :api 中编译。
+// 源码物理位置保留在 :api（包名 / 类名 / 签名不变），仅从本模块 main Java 源码集中排除；
+// 由 :common 以只匹配该文件的 SourceDirectorySet 编入（见 common/build.gradle），
+// 平台模块经既有 :common 源码汇入路径得到它，最终平台 jar 仍包含全部旧类。
+sourceSets.main.java {
+    exclude "com/immersivecinematics/immersive_cinematics/api/BaseCameraProvider.java"
+}
+
+// 纯 Java 17 契约模块：禁止引入任何 Minecraft / Forge / Fabric / Mixin / Sponge 依赖。
+// 平台模块（forge / fabric）把本模块源码编译进各自产物，这里只作为源码与独立发布面存在。
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            artifactId base.archivesName.get()
+            from components.java
+        }
+    }
+    repositories {
+        maven {
+            url "file://" + System.getenv("local_maven")
+        }
+    }
+}
