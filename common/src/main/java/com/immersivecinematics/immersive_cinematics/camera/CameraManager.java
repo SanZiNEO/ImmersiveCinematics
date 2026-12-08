@@ -6,6 +6,7 @@ import com.immersivecinematics.immersive_cinematics.api.CameraState;
 import com.immersivecinematics.immersive_cinematics.api.ClientScriptProvider;
 import com.immersivecinematics.immersive_cinematics.api.PlaybackApi;
 import com.immersivecinematics.immersive_cinematics.api.PlaybackListener;
+import com.immersivecinematics.immersive_cinematics.api.PlaybackObserver;
 import com.immersivecinematics.immersive_cinematics.api.ScriptInfo;
 import com.immersivecinematics.immersive_cinematics.api.editor.EditorPushResult;
 import com.immersivecinematics.immersive_cinematics.camera.cover.CameraCoverChain;
@@ -258,6 +259,20 @@ public class CameraManager implements CameraApi, PlaybackApi {
 
     @Override
     public boolean removeListener(PlaybackListener listener) { return PlaybackListeners.remove(listener); }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>线程 = 客户端主线程；{@code null} 返回无操作句柄。登记表与按序派发由 {@link PlaybackLedger}
+     * 持有（{@link java.util.concurrent.CopyOnWriteArrayList}），语义与 {@link #registerScriptProvider} 一致：
+     * 同一观察者对象重复注册复用已有条目并返回原句柄（派发顺序不变）；注销后重新注册落到列表末尾，
+     * 旧句柄只认自己那份注册。
+     */
+    @Override
+    public AutoCloseable registerObserver(PlaybackObserver observer) {
+        if (observer == null) return NO_OP_CLOSEABLE;
+        return ledger.registerObserver(observer);
+    }
 
     // ========== 编辑器播放（PreviewChannel）==========
     public EditorPushResult pushScript(String jsonContent) { return previewChannel.pushScript(jsonContent); }

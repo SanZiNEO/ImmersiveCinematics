@@ -1,6 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.handler;
 
 import com.immersivecinematics.immersive_cinematics.camera.CameraManager;
+import com.immersivecinematics.immersive_cinematics.api.PlaybackApi;
 import com.immersivecinematics.immersive_cinematics.client.dimension.DimensionViews;
 import com.immersivecinematics.immersive_cinematics.client.lane.CameraLeasePool;
 import com.immersivecinematics.immersive_cinematics.client.lane.ScriptLaneDriver;
@@ -13,6 +14,7 @@ import com.immersivecinematics.immersive_cinematics.trigger.client.CameraCenterR
 import com.immersivecinematics.immersive_cinematics.trigger.client.CameraViewReporter;
 import com.immersivecinematics.immersive_cinematics.trigger.client.ClientEntitySelectorCache;
 import com.immersivecinematics.immersive_cinematics.trigger.client.ClientScriptReceiver;
+import com.immersivecinematics.immersive_cinematics.trigger.client.ServerPlaybackReceiptObserver;
 import com.immersivecinematics.immersive_cinematics.trigger.network.AckTracker;
 import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 import com.immersivecinematics.immersive_cinematics.util.FatalErrors;
@@ -46,7 +48,7 @@ public final class ClientEventHandler {
 
     private ClientEventHandler() {}
 
-    /** 客户端初始化：确保资源目录与 scripts 目录存在，编辑器首次保存时无需再建目录。 */
+    /** 客户端初始化：确保资源目录与 scripts 目录存在（编辑器首次保存时无需再建），并安装联机播放回执观察者。 */
     public static void onClientInit() {
         com.immersivecinematics.immersive_cinematics.util.ResourcePath.ensureDir();
         Path scriptsDir = Minecraft.getInstance().gameDirectory.toPath()
@@ -57,6 +59,8 @@ public final class ClientEventHandler {
             // 目录建不出来时编辑器保存必然失败，先留 WARN（含路径）便于定位
             LOGGER.warn("创建脚本目录失败: {}（编辑器保存将不可用）", scriptsDir, e);
         }
+        // 联机播放回执观察者：两个平台既有初始化路径都会走到这里，保证起播前已安装（重复初始化按身份去重）。
+        PlaybackApi.get().registerObserver(ServerPlaybackReceiptObserver.INSTANCE);
     }
 
     /** 注册本 mod 的全部按键：跳过键始终注册；编辑器相关按键按总开关门控（关闭时不注册）。 */

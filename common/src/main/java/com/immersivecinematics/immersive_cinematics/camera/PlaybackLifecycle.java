@@ -355,7 +355,8 @@ final class PlaybackLifecycle {
     }
 
     private void reportPlaybackStarted(CinematicScript script, PlaybackInstance started) {
-        // 有 ENTER 时由帧驱动在进入 PLAYING 后上报，服务端 EVENT 不会提前开跑。
+        // 有 ENTER 时由帧驱动在进入 PLAYING 后上报，服务端 EVENT 不会提前开跑；
+        // 编辑器预览实例在 startScriptInternal 内、内容已起播后调用。
         if (started == null || started.isPlayingContent()) ledger.reportPlaybackStarted(script, started);
     }
 
@@ -439,6 +440,12 @@ final class PlaybackLifecycle {
         // 写侧收口：instance.start 已预执行脚本首帧、直写内部状态；这里立即刷新统一快照，
         // 使同一 tick 内后续读取看到接播后的最新值，而非过期/空快照。
         refreshSnapshot.run();
+
+        // 观察者：编辑器预览实例也派发起播（网络回执由观察者按来源过滤）。只派发内容已真正起播
+        // （phase = PLAYING）的实例；游戏实例的起播上报时机不变（无 ENTER 立即 / 有 ENTER 在帧驱动）。
+        if (editorDriven && instance.isPlayingContent()) {
+            reportPlaybackStarted(script, instance);
+        }
 
         // 对外监听：只有真正开始播放的游戏实例才广播（编辑器播放不对外；排队 / 被拒不进本方法）。
         // 每个实例恰好一次：本方法是唯一的实例创建入口，且总在实例启动成功后的返回前。

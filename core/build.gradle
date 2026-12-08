@@ -1,0 +1,31 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+base {
+    archivesName = "${mod_name}-core"
+}
+
+// 纯 Java 核心层：只依赖 :api 契约、Gson 与 SLF4J，禁止任何 Minecraft / Mojang / Forge /
+// Fabric / Mixin / Sponge / LWJGL / JOML 依赖。Java 版本由根构建统一提供（当前 17）。
+// 平台模块（forge / fabric）把本模块源码汇入各自产物，玩家无需另装 core jar。
+
+dependencies {
+    api project(":api")
+    implementation 'com.google.code.gson:gson:2.10'
+    implementation 'org.slf4j:slf4j-api:2.0.1'
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            artifactId base.archivesName.get()
+            from components.java
+        }
+    }
+    repositories {
+        maven {
+            url "file://" + System.getenv("local_maven")
+        }
+    }
+}

@@ -18,6 +18,7 @@ dependencies {
     implementation project(":common")
     // :api 源码随 :common 一起编译进本模块产物；此处仅提供编译期类型解析，不展开其二进制内容。
     compileOnly project(":api")
+    compileOnly project(":core")
 }
 
 loom {
@@ -46,14 +47,17 @@ loom {
 tasks.withType(JavaCompile).configureEach {
     source(project(":common").sourceSets.main.allSource)
     source(project(":api").sourceSets.main.allSource)
+    source(project(":core").sourceSets.main.allSource)
 }
 tasks.withType(Javadoc).configureEach {
     source(project(":common").sourceSets.main.allJava)
     source(project(":api").sourceSets.main.allJava)
+    source(project(":core").sourceSets.main.allJava)
 }
 tasks.named("sourcesJar", Jar) {
     from(project(":common").sourceSets.main.allSource)
     from(project(":api").sourceSets.main.allSource)
+    from(project(":core").sourceSets.main.allSource)
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 

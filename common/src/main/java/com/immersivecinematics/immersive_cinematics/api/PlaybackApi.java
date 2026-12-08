@@ -103,6 +103,20 @@ public interface PlaybackApi {
         return () -> {};
     }
 
+    /**
+     * 注册播放生命周期观察者（客户端主线程回调）：编辑器预览与游戏播放实例都会收到事件。
+     *
+     * <p>按观察者对象身份去重：同一对象重复注册只保留首次注册（派发顺序不变），并返回首次注册的句柄；
+     * {@code null} 被忽略并返回空句柄。返回的注销句柄幂等（重复 {@code close()} 无副作用）；注销后可重新注册，
+     * 旧句柄不会误删之后的注册。单个观察者抛出的异常被隔离，不影响其余观察者与播放本身。
+     *
+     * @param observer 播放生命周期观察者
+     * @return 幂等注销句柄；{@code close()} 不抛受检异常
+     */
+    default AutoCloseable registerObserver(PlaybackObserver observer) {
+        return () -> {};
+    }
+
     /** 当前实现（客户端相机门面单例）。 */
     static PlaybackApi get() {
         return Holder.INSTANCE;
