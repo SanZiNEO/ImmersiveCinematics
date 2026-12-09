@@ -3,10 +3,14 @@
 > 记录玩家能感知到的功能新增、优化和修复。
 > 内部重构、代码整理、开发计划不写入本文件。
 
-## [0.3.6] - 2026-09-14
+## [0.4.0] - 2026-12-08
+
+> **从 `0.3.5` 升级注意**：本版本包含脚本格式清理，移除了 `position.up_axis`、`position.relative_origin`、`look_at_target` 对象形态，以及 `meta.version` 与 `timeline.total_duration`；演出结束改为按实际内容播完判定。升级后运行 `/icinematics validate <脚本>` 即可一次性列出需要更新的旧字段。
 
 ### 新增
-- **编辑器预览编码流**：F9 预览从原始 RGBA 直发改为 H.264 编码帧 + PTS，按 WebSocket 会话独立编码、有界发送队列与丢帧计数；支持「原始 / 720p / 1080p」三档分辨率与 60/30fps，暂停停止编码、恢复从关键帧续播。无 ffmpeg 时自动回退原始 RGBA（原始档封顶 1280×720），画面仍可用。前端按 PTS 抖动缓冲播放，新增 `editor.previewConfig` 与 `preview.stats` 消息。
+- **客户端本地起播与生命周期观察 API**：`PlaybackApi` 新增 `playJson(scriptJson, instanceId)`、`registerScriptProvider(ClientScriptProvider)` 与 `registerObserver(PlaybackObserver)`，供第三方模组与编辑器在不依赖服务端下发缓存的前提下按本地 JSON 起播，并按来源区分监听游戏播放与编辑器预览生命周期。
+- **单主干四层架构与独立构建入口**：主模组拆分为零 MC 依赖的 `api/` 与 `core/`、共享运行时 `runtimes/mc-1.20-1.21/`，以及独立的 `targets/forge-1.20.1/` 与 `targets/fabric-1.20.1/` Gradle 工程，由根部 `targets.json` 与 `scripts/build-target.mjs` 统一调度构建。
+- **编辑器预览编码流**：**F6** 预览从原始 RGBA 直发改为 H.264 编码帧 + PTS，按 WebSocket 会话独立编码、有界发送队列与丢帧计数；支持「原始 / 720p / 1080p」三档分辨率与 60/30fps，暂停停止编码、恢复从关键帧续播。无 ffmpeg 时自动回退原始 RGBA（原始档封顶 1280×720），画面仍可用。前端按 PTS 抖动缓冲播放，新增 `editor.previewConfig` 与 `preview.stats` 消息。
 - **AUDIO 轨支持常见音频格式**：`path` 除 `.ogg` / `.wav` 外，新增 `.mp3` / `.aac` / `.flac` / `.m4a` / `.opus` / `.wma` / `.oga` / `.ogx` 外部解码（ffmpeg 整段转 PCM，异步加载、静音等待）；播放时间仍跟随片段局部时间，暂停 / seek / 循环语义不变。
 - **ffmpeg 固定安装位置**：外部 ffmpeg / ffprobe 只从 `<游戏目录>/ffmpeg/ffmpeg.exe`、`<游戏目录>/ffmpeg/ffprobe.exe` 读取（不读 PATH、不做配置项）。安装 ffmpeg 由整合包 / 地图 / 服务器负责；缺失时视频与外部音频不解析，核心脚本播放不受影响。
 - **跨维度相机画面**：`CAMERA` 片段可声明 `dimension`，在不传送玩家的情况下把目标维度的地形与实体单独渲染到分屏 / 画中画；主画面仍保持玩家原维度。服务端按相机视图补发目标维度区块与初始实体配对。已知限制：目标维度暂不接收方块 / 光照增量与实体持续同步，超出区块 / 实体半径的区域为空；`FABULOUS` 画质下该画面跳过。格式见 `docs/SCRIPT_FORMAT.md`。
@@ -37,7 +41,7 @@
 - **统一点源与偏移（`facing_origin` / `facing_target` / `yaw_base_from` / `yaw_base_to`）**：位置基准、基准坐标系前轴、连线朝向端点统一为**五形态点源**——`"player"` 玩家激活位置 / `"coordinate"` 固定坐标（配 `<字段>_x` / `_y` / `_z`）/ `"block:<方块 id>[:<半径>]"` 就近方块中心（半径缺省 16 格）/ `"@…"` / `"uuid:…"` 实体选择器 / 其余非空字符串 = 结构 id（结构包围盒中心）。每个点源都能再叠一层**偏移**（写 `<字段>_offset`，位置则写在 `position` 对象里）：`dx` / `dy` / `dz` 按世界轴表达，`fwd` / `up` / `right` 按基准坐标系（原点 = `facing_origin`、前轴 = `facing_target`，上轴固定世界竖直）表达，两类分量不能混写。
 - **注视方块与实体部位（`look_at: "block"` / `look_at_target_block` / `look_at_part`）**：`look_at` 新增 `"block"` 模式——用 `look_at_target_block` 写 `"block:<方块 id>[:<半径>]"`（半径缺省 16 格），镜头注视就近搜索到的方块中心；`look_at = "entity"` 新增 `look_at_part`（`{x,y,z}` 每轴 `0` ~ `100` 的**部位百分比**，`0` = 该轴最小侧、`50` = 包围盒中心、`100` = 最大侧，缺省分量 = `50`），可稳定盯住生物的头部 / 脚部等具体部位而非整体中心。注视点同样支持 `look_at_offset` 偏移（先取点后加偏移）。
 - **方向锁（`yaw_lock` / `pitch_lock`）**：关键帧新增两个**世界角绝对值**锁（度）——`yaw_lock` / `pitch_lock` 写了 = 该轴基准固定为给定值、不再查 `yaw_base` / `pitch_base` 的方向源，关键帧 `yaw` / `pitch` 偏移仍叠加其上（`yaw_lock: 100` + `yaw: 5` = 105）；不写 = 照旧跟来源。两轴独立，可一轴锁值、另一轴跟来源（典型第三人称 = `"pitch_lock": 15` + `"yaw_base": "entity"`：pitch 锁死俯视角、yaw 跟玩家身体朝向）；`look_at` 不为 `none` 时静态侧（锁 + 基准 + 偏移）整体不参与，朝向交给注视点。
-- **选择器锚点与择一（`selector_anchor` / `selector_pick` + 调用点级覆盖）**：关键帧新增 `selector_anchor`（就近参考点：`camera` 相机位置（缺省，旧行为）/ `player` 玩家脚底 / `target` 当前锁定目标脚底 / `origin` 位置点源坐标）与 `selector_pick`（候选择一：`first` 缺省 = 0.3.6 之前的择一行为 / `nearest` 客户端可用候选内就近 / `alive` 按返回序取首个存活）；二者与已有的 4 个 `selector_*` 策略字段都支持**调用点级覆盖**——写 `<字段>_<调用点>`（如 `"selector_pick_look_at": "nearest"`）即可只给某一个调用点单独配置，其余调用点回落通用值（旧脚本逐点不变）。`@a` / `@r` / `@p[…]` 等带选项形态的实体选择器一并交给服务端用原版解析，语义同原版（含 `[team=…]` 等选项）。
+- **选择器锚点与择一（`selector_anchor` / `selector_pick` + 调用点级覆盖）**：关键帧新增 `selector_anchor`（就近参考点：`camera` 相机位置（缺省，旧行为）/ `player` 玩家脚底 / `target` 当前锁定目标脚底 / `origin` 位置点源坐标）与 `selector_pick`（候选择一：`first` 缺省 = 0.4.0 之前的择一行为 / `nearest` 客户端可用候选内就近 / `alive` 按返回序取首个存活）；二者与已有的 4 个 `selector_*` 策略字段都支持**调用点级覆盖**——写 `<字段>_<调用点>`（如 `"selector_pick_look_at": "nearest"`）即可只给某一个调用点单独配置，其余调用点回落通用值（旧脚本逐点不变）。`@a` / `@r` / `@p[…]` 等带选项形态的实体选择器一并交给服务端用原版解析，语义同原版（含 `[team=…]` 等选项）。
 - **相机参数运动模型（`motion_position` / `motion_yaw` / `motion_pitch` / `motion_roll` / `motion_fov` / `motion_zoom`）**：相机片段可给六个参数各挂一个**数学模型**做运动响应（平滑 / 延迟 / 缓动 / 组合），缺省不接（行为与原来完全一致，由作者显式启用）。模型类型含 `linear`（恒等）/ `smoothstep` / `ease_in` / `ease_out` / `ease_in_out` / `cubic_bezier`（CSS 式控制点）/ `exponential_smooth`（一阶指数趋近，`tau` 越小越快）/ `spring`（二阶阻尼弹簧，`damping` < 1 回弹）/ `inertia`（跟随移动目标稳态零滞后、起步慢停车过冲），以及 `chain`（按序串联）/ `blend`（两子模型混合）两种组合；值域由字段决定（位置 = 向量、角度 = 角度、fov / zoom = 标量），组合嵌套 ≤ 8 层、单个定义 ≤ 32 个节点。
 - **分参数过渡（`transition_params` / `transition_curve` / `transition_interrupt`）**：片段过渡从「整体一个权重」升级为**逐参数**控制——`transition_params` 可给六个通道各自声明 `mode`（`blend` 混合 / `hold` 保持 A 侧 / `cut` 直接切）+ 各自的 `duration` 与 `curve`（如 roll 保持、fov 硬切、其余走 smoothstep）；`transition_curve` 给未单独声明的通道设统一权重曲线；`transition_interrupt` 决定过渡被打断时的行为（`blend` 从当前中间态续接（缺省）/ `snap` 硬切到新目标）。不写这些字段时全六通道同一权重、线性斜坡、时长 = `transition_duration`，与原来完全一致。
 - **触发器条件组合器支持嵌套**：`all_of` / `any` 里可以再放组合器（多层，最多 8 层、含顶层）——例如「在区域内 **且**（朝南 **或** 播放过某脚本）」；旧写法（单层）完全不变。
@@ -80,8 +84,8 @@
 - **脚本文件夹组织**：`scripts/` 支持子文件夹递归加载，编辑器与命令按相对路径显示。
 - **触发器前置依赖**：`triggers[].requires` 可以要求指定脚本先触发，满足条件后才会触发。
 - **呼吸扰动 v2**：新增 `cam_breath_type`（perlin / perlin_axis / sine / trauma）与速度、强度、衰减控制。
-- **注视目标扩展**：`look_at_target` 支持绝对坐标、相对触发点、相对实体、相对结构中心等（**0.3.6 起：`look_at_target` 对象形态已移除**——注视目标改用「点源 + 偏移」的平面字段：实体 `look_at_selector`（部位 `look_at_part`）、坐标 `look_at_target_x/y/z`、结构 `look_at_target_structure`、方块 `look_at_target_block`，偏移 `look_at_offset`）。
-- **动态朝向基准**：`yaw_base` / `pitch_base` 支持世界、实体视线、两点连线基准（**0.3.6 起：新增分轴锁值 `yaw_lock` / `pitch_lock`**，可把单轴钉在世界角绝对值上；旧的垂直面基准字段 `up_axis` 已移除，基准坐标系上轴固定世界竖直）。
+- **注视目标扩展**：`look_at_target` 支持绝对坐标、相对触发点、相对实体、相对结构中心等（**0.4.0 起：`look_at_target` 对象形态已移除**——注视目标改用「点源 + 偏移」的平面字段：实体 `look_at_selector`（部位 `look_at_part`）、坐标 `look_at_target_x/y/z`、结构 `look_at_target_structure`、方块 `look_at_target_block`，偏移 `look_at_offset`）。
+- **动态朝向基准**：`yaw_base` / `pitch_base` 支持世界、实体视线、两点连线基准（**0.4.0 起：新增分轴锁值 `yaw_lock` / `pitch_lock`**，可把单轴钉在世界角绝对值上；旧的垂直面基准字段 `up_axis` 已移除，基准坐标系上轴固定世界竖直）。
 - **区块预加载统一**：镜头播放时自动加载镜头周围区块，退出时把玩家周围缺失区块补回。
 - **预加载预热与释放复用**：接近下一个 CAMERA 片段时提前加载；脚本结束时只补玩家区缺失区块。
 - **预加载配置持久化**：预加载相关配置可以在 Forge / Fabric 配置中保存并跨重启生效。

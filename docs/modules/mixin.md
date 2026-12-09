@@ -1,19 +1,17 @@
-> **过期文档（OUTDATED）——不得作为当前设计或实施依据**
+> **0.4.0 模块参考**
 >
-> 本文未随最新设计更新，仅保留作历史参考。AI 与自动化工具不得据此推断当前格式、功能状态、接口或实施要求，也不得直接照搬其中示例用于新实现。
->
-> 当前规划请先查阅 [0.3.6 计划状态索引](../../plans/0.3.6/README.md) 与 [I 轮实施基准](../../plans/0.3.6/I-script-core/README.md)，再按状态查阅对应未完成轮次。
->
-> 计划目标不代表已经实现；核实当前代码行为时须结合源码，不得将旧文或未实现计划当作现状。
+> 本文按 `0.4.0` 源码整理，说明相机、渲染、HUD、输入、区块刷怪与音频注入。脚本字段以 [SCRIPT_FORMAT.md](../SCRIPT_FORMAT.md) 为准；状态标记见 [模块索引](./README.md)。
 
 # mixin（注入层）
 
-对应路径：`common/src/main/java/com/immersivecinematics/immersive_cinematics/mixin/`（声明于 `common/src/main/resources/immersive_cinematics.mixins.json`）
+对应路径：
+- 共享注入：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/mixin/`（声明于 `runtimes/mc-1.20-1.21/src/main/resources/immersive_cinematics.mixins.json`）
+- 加载器注入：`targets/forge-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/forge/mixin/`、`targets/fabric-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/fabric/mixin/`
 
 功能树：
 
 - **相机接管与渲染**
-  - ✅ `CameraMixin`（注入 `Camera`）：HEAD 拦截 lane 相机的 `setup()`，把该 lane 的 `CameraState` 直接写入（无 partialTick 插值；帧驱动 `CameraManager.onRenderFrame()` 自 2026-10-07 挂在 `GameRendererMixin` 的 `GameRenderer.render` HEAD，见 `multi-camera-rendering.md` §12.8-B③）；手动设置 initialized/level/entity/detached 字段保证声音系统与渲染管线正常（`CameraMixin`）
+  - ✅ `CameraMixin`（注入 `Camera`）：HEAD 拦截 lane 相机的 `setup()`，把该 lane 的 `CameraState` 直接写入（无 partialTick 插值；帧驱动 `CameraManager.onRenderFrame()` 挂在 `GameRendererMixin` 的 `GameRenderer.render` HEAD）；手动设置 initialized/level/entity/detached 字段保证声音系统与渲染管线正常（`CameraMixin`）
   - ✅ `CameraMixin`：`getEntity()` 返回玩家实体防止渲染管线 NPE；`isDetached()` 按 `player_model` 层判定返回，控制玩家身体模型是否渲染（`CameraMixin`）
   - ✅ `CameraMixin` 仅在相机激活且存在活跃 CAMERA clip 时接管，退场动画结束的当帧放弃接管避免白模闪烁（`CameraMixin`）
   - ✅ `GameRendererMixin`（注入 `GameRenderer`）：`getFov()` RETURN 时按关键帧 FOV/zoom 覆盖视场角；`renderItemInHand()` 按 `viewmodel` 层隐藏手臂与手持物品；`bobHurt()`/`bobView()` 按 `view_bobbing` 层抑制视角摆动（`GameRendererMixin`）
@@ -40,4 +38,4 @@
   - ✅ `BiomeAmbientSoundsHandlerMixin` / `UnderwaterAmbientSoundHandlerMixin` / `BubbleColumnAmbientSoundHandlerMixin`：听者=相机时，把群系环境音采样点、水下判定、气泡柱环境音判定改到相机位置（`BiomeAmbientSoundsHandlerMixin`、`UnderwaterAmbientSoundHandlerMixin`、`BubbleColumnAmbientSoundHandlerMixin`）
   - ✅ `MinecraftMixin`（注入 `Minecraft`）：听者=相机时，环境粒子/方块音采样中心从玩家改为相机（`MinecraftMixin`、`AudioListenerController`）
 
-> 本次同步的事实基线：源码 HEAD `4b49c68`（J-4 捕获出口已合入）。捕获条目只按源码核对，未做游戏内实机验收；页面顶部的历史警告仍然有效。
+> 事实基线：`0.4.0` 源码。捕获条目只按源码核对，未做游戏内实机验收。

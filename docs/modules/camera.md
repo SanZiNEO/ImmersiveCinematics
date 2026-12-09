@@ -1,14 +1,13 @@
-> **过期文档（OUTDATED）——不得作为当前设计或实施依据**
+> **0.4.0 模块参考**
 >
-> 本文未随最新设计更新，仅保留作历史参考。AI 与自动化工具不得据此推断当前格式、功能状态、接口或实施要求，也不得直接照搬其中示例用于新实现。
->
-> 当前规划请先查阅 [0.3.6 计划状态索引](../../plans/0.3.6/README.md) 与 [I 轮实施基准](../../plans/0.3.6/I-script-core/README.md)，再按状态查阅对应未完成轮次。
->
-> 计划目标不代表已经实现；核实当前代码行为时须结合源码，不得将旧文或未实现计划当作现状。
+> 本文按 `0.4.0` 源码整理，说明相机接管、播放调度与画面 lane 的现行实现。脚本字段以 [SCRIPT_FORMAT.md](../SCRIPT_FORMAT.md) 为准；状态标记见 [模块索引](./README.md)。
 
 # camera（相机包）
 
-对应路径：`common/src/main/java/com/immersivecinematics/immersive_cinematics/camera/`
+对应路径：
+- 纯逻辑：`core/src/main/java/com/immersivecinematics/immersive_cinematics/camera/`（`transition/`、`cover/`）
+- 运行时：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/camera/`（`source/`、`rule/`、`cover/`、`handoff/`）
+- 画面 lane：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/client/lane/`
 
 功能树：
 
@@ -51,12 +50,16 @@
   - ✅ 目标点/实体/开关之间按两端世界坐标插值平滑过渡（`CameraTrackPlayer`）
 - **镜头呼吸扰动（cam_breath_*）**
   - ✅ v2：`cam_breath_type` 多类型（`perlin` 默认 / `perlin_axis` / `sine` / `trauma`）+ `cam_breath_speed`，旧 `enabled/intensity/seed` 兼容（缺省 type 按 perlin 处理）；`trauma` 专属 `cam_breath_trauma/decay`；确定性（同 seed + 同时间 → 同抖动），叠加在最终 yaw/pitch/roll 上（`BreathDisturbance`、`CameraTrackPlayer`）
-- **合成参数 `dest` / `source` 的口径（0.3.6）**
-  - ✅ CAMERA 关键帧的 `dest` = **窗口（屏幕）归一化**目标矩形（放置参照窗口）、`source` = **lane 画面归一化**取材矩形（取材参照素材自身，原点 = 左上角）；缩放隐含在 `dest` 尺寸 / `source` 尺寸之比，**不乘分辨率转义系数 `k`**（lane 画面每帧按播放窗口尺寸渲染，`k = 1`）。两族（lane / 素材）放置统一为窗口参照、无画布换算 —— 完整模型见 `plans/0.3.6/variable-frame.md` §4.2；字段表见 `docs/SCRIPT_FORMAT.md` §4「合成参数」。消费方在 `client/lane/ScriptLaneDriver` 逐帧取值、`client/lane/LaneCompositor` 上屏
-- **画面 lane 合成遮罩（0.3.6 D2）**
+- **合成参数 `dest` / `source` 的口径（0.4.0）**
+  - ✅ CAMERA 关键帧的 `dest` = **窗口（屏幕）归一化**目标矩形（放置参照窗口）、`source` = **lane 画面归一化**取材矩形（取材参照素材自身，原点 = 左上角）；缩放隐含在 `dest` 尺寸 / `source` 尺寸之比，**不乘分辨率转义系数 `k`**（lane 画面每帧按播放窗口尺寸渲染，`k = 1`）。两族（lane / 素材）放置统一为窗口参照、无画布换算；字段表见 [SCRIPT_FORMAT §4.1](../SCRIPT_FORMAT.md)。消费方在 `client/lane/ScriptLaneDriver` 逐帧取值、`client/lane/LaneCompositor` 上屏
+- **画面 lane 合成遮罩（0.4.0）**
   - ✅ CAMERA clip 级 `mask_shape`（`full` 缺省 / `rect` / `circle`）+ 关键帧 `mask_x` / `mask_y` / `mask_width` / `mask_height` / `mask_radius`：`LaneMask` 按该 clip 的本地时间线性采样，每槽复用一个实例；`full` 不读几何并复位缺省，旧 clip 输出不变（`LaneMask`、`ScriptLaneDriver`）
   - ✅ `LaneCompositor` 在合成阶段按**窗口物理像素**判定覆盖率（`rect` 中心 / 宽高为窗口比例；`circle` 半径为窗口短边比例，非方形窗口仍是真圆），覆盖率与 `opacity` 相乘作为混合 alpha；不读 lane 纹理 alpha、不改 `source` / `dest` 的 UV / 顶点映射；区域外保持底图，`rect` 宽/高或 `circle` 半径为 `0` 时该 lane 不绘制；非 `full` 而专用 shader 不可用时跳过该 lane 并报错，不退回无遮罩输出（`LaneCompositor`、`ic_lane_blit`）
   - ✅ 遮罩只作用于相机 lane，**不裁切字幕 / 图片**；CAMERA 不接受 `gradient` / `gradient_*` / `blend_mode`（`gradient` / `gradient_*` 专属 OVERLAY fade；`blend_mode` 属于 ADJUST / fade），`image` / `subtitle` 不接受 `mask_shape` / `mask_*`（`ScriptParser`、`ScriptValidator`）
-- **相机过渡与画面转场的区别（0.3.6 D1）**
+- **相机过渡与画面转场的区别（0.4.0）**
   - ✅ `transition: "cut"` / `"morph"` 只改变相机六参数（位置 / yaw / pitch / roll / fov / zoom）；morph 窗口内混合两侧相机状态，但**不叠化、不划像画面**，也不生成额外画面（`CameraTrackPlayer`、`TransitionType`）
   - ✅ 画面转场由显式 clip + 关键帧表达：叠化 = 同轨重叠 clip，下层 A 保持 `opacity: 1`、上层 B `0 → 1`；划像 = 上层 clip 的 `mask_shape` + `mask_*` 关键帧；黑场 / 白场 = OVERLAY fade。不存在 `TRANSITION` 轨、`transition_in` / `transition_out` 或运行时生成器（`ScriptPlayer`、`LaneCompositor`）
+- **播放接口与回执解耦（0.4.0）**
+  - ✅ `PlaybackApi` 暴露 `play` / `playJson` / `stop` / `stopAll` / `registerScriptProvider` / `registerObserver`：`playJson(scriptJson, instanceId)` 直接以脚本文本起播且不写客户端缓存；`ClientScriptProvider` 在缓存未命中时按 id 提供脚本 JSON（`PlaybackApi`、`CameraManager`）
+  - ✅ `PlaybackLedger` 只维护观察者列表与暂停握手，不再直接依赖 `ClientScriptNotifier` / `ClientScriptReceiver` / `C2SPlaybackStartedPacket`；起播与结束按注册顺序派发 `PlaybackObserver`，单个回调异常被隔离（`PlaybackLedger`、`PlaybackObserver`）
+  - ✅ 联机回执由 `ServerPlaybackReceiptObserver` 承担：`ClientEventHandler.onClientInit()` 自动注册，起播发 `C2SPlaybackStartedPacket`，结束发 `C2SScriptFinishedPacket` 并清该实例的投票缓存；编辑器预览实例按 `editorDriven` 过滤（`ServerPlaybackReceiptObserver`、`ClientEventHandler`）

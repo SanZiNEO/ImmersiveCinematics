@@ -1,6 +1,13 @@
+> **0.4.0 模块参考**
+>
+> 本文按 `0.4.0` 源码整理，说明触发器引擎、注册模型与事实层的现行实现。每个类型的字段与示例见 [TRIGGER_TYPES.md](../TRIGGER_TYPES.md)；状态标记见 [模块索引](./README.md)。
+
 # trigger（触发器系统）
 
-对应路径：`common/src/main/java/com/immersivecinematics/immersive_cinematics/trigger/server/`
+对应路径：
+- 纯数据与门控：`core/src/main/java/com/immersivecinematics/immersive_cinematics/trigger/server/`（`continuity/`、`fact/`）
+- 引擎与求值：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/trigger/server/`（`evaluator/`、`prereq/`、`action/`）
+- 客户端回执：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/trigger/client/`
 
 ## 触发器身份、连续语义与事实层
 
@@ -23,8 +30,9 @@
 
 ## 功能树
 
-- **27 种触发器类型**
-  - ✅ 入口类 `ImmersiveCinematics.registerTriggerTypes()` 注册 27 种触发器：location、biome、inventory、structure、gamestage、xp、dimension、observation、facing、all_of、any（轮询）+ advancement、entity_kill、entity_interact、dimension_change、login、item_craft、item_use、item_consume、item_release、item_instant_use、item_use_interrupt、block_interact、item_on_interact、item_pickup、item_drop、death（事件驱动）（`TriggerRegistry`、`TriggerType`）
+- **27 种触发器类型 + `judgment` 扩展入口**
+  - ✅ 入口类 `ImmersiveCinematics.registerTriggerTypes()` 注册 27 种具名触发器：location、biome、inventory、structure、gamestage、xp、dimension、observation、facing、all_of、any（轮询）+ advancement、entity_kill、entity_interact、dimension_change、login、item_craft、item_use、item_consume、item_release、item_instant_use、item_use_interrupt、block_interact、item_on_interact、item_pickup、item_drop、death（事件驱动）（`TriggerRegistry`、`TriggerType`）
+  - ✅ `judgment` 常驻但不计入 27 种具名类型：`JudgmentRegistry` 保存第三方经 `ImmersiveCinematicsApi.registerJudgment(...)` 登记的判定，脚本在触发器或规则条件树里写 `{ "type": "judgment", "conditions": { "id": "modid:name", "args": { ... } } }` 使用；参数按声明校验，求值结果只返回布尔（`JudgmentRegistry`、`ImmersiveCinematicsApi`）
   - ✅ `TriggerType` 定义触发器元数据：id、监听策略（轮询/事件驱动）、轮询间隔、条件求值器（`TriggerType`）
   - ✅ `TriggerRegistry` 提供注册/查询/清空触发器类型（`TriggerRegistry`）
 - **双通道触发引擎**
@@ -32,21 +40,19 @@
   - ✅ 事件驱动入口 `onGameEvent()` 由服务端事件回调调用，对匹配注册项求值并触发（`TriggerEngine`）
   - ✅ 轮询入口 `onServerTick()` 按 tick 间隔分桶遍历所有在线玩家并求值（`TriggerEngine`）
   - ✅ 支持延迟触发：`delay`（秒）转换为 tick 数，到期后执行动作（`TriggerEngine`）
-  - ✅ 去重与防重：播放同一脚本的玩家跳过触发；非 repeatable 触发器已触发过则不再触发（`TriggerEngine`、`TriggerStateStore`）
+  - ✅ 去重与防重：播放同一脚本的玩家跳过触发；非 repeatable 触发器已触发过则不再触发（`TriggerEngine`、`FactLedger`）
   - ✅ 支持 `on_enter` 进入检测：只在玩家从区域外进入时触发，配合 `exit_buffer` 扩展离开判定，防止区域边界抖动反复触发；状态机**每次轮询都更新**（含区域外复位），离开后再次进入可再触发；播放期间 `shouldSkip` 跳过、状态机不更新（跳过镜头不会立刻重播）（`TriggerEngine`、`Evaluators.expandConditions`）
-  - ✅ 支持**前置依赖 `requires`**：旧写法为前置脚本 id 字符串数组，AND 语义，要求前置脚本**播放完成**（开始播放且结束播放，跳过/打断/自然播完都算）；也支持对象型 `{ "type": "script_played"/"script_started"/"script_completed", "script": "id" }` 与自定义前置类型。依赖检查在 shouldSkip 之前（未解锁时连去重都不碰）；解锁后 repeatable 语义照旧（`TriggerEngine.prerequisitesMet`、`PrerequisiteRegistry`、`BuiltinPrerequisites`、`TriggerStateStore`）
+  - ✅ 支持**前置依赖 `requires`**：旧写法为前置脚本 id 字符串数组，AND 语义，要求前置脚本**播放完成**（开始播放且结束播放，跳过/打断/自然播完都算）；也支持对象型 `{ "type": "script_played"/"script_started"/"script_completed", "script": "id" }` 与自定义前置类型。依赖检查在 shouldSkip 之前（未解锁时连去重都不碰）；解锁后 repeatable 语义照旧（`TriggerEngine.prerequisitesMet`、`PrerequisiteRegistry`、`BuiltinPrerequisites`、`FactLedger`）
   - ✅ 触发后标记状态并依次执行注册的动作列表（`TriggerEngine`）
 - **触发器注册模型**
   - ✅ `TriggerRegistration` 封装一次注册：脚本 id、触发器 id、类型、条件、退出条件、动作列表、repeatable/delay/on_enter/exit_buffer、生效轮询间隔（`TriggerRegistration`）
   - ✅ 检测频率单列可配：触发器级 `poll_interval` ?? 脚本级 `meta.trigger_poll_interval` ?? 类型级默认（`TriggerType.resolvePollInterval`，钳 ≥ 1 防 `%0`）；轮询按**生效间隔**分桶，事件驱动不入桶（`TriggerRegistration.getEffectivePollInterval`、`TriggerEngine.rebuildIndex`）
   - ✅ `ScriptManager.registerAllTriggers()` 将脚本内嵌触发器批量转成注册项，动作统一为 `StartPlaybackAction`（`ScriptManager`）
-- **区块预加载与相机锚点（0.3.5）**
-  - ✅ `ChunkPreloadManager` 采用**状态边界统一差集**：每次相机中心变化时计算 `desired - playerCovered - 已持有`；没有 far/near 距离门控，也没有 `CameraFakePlayer`/假人接管（`ChunkPreloadManager`）
-  - ✅ 客户端按当前视口上报：有活跃 CAMERA 片段时上报相机位置，空档/无镜头时上报玩家位置；脚本无 CAMERA 轨道不触发预加载（`PreloadRequester`、`ChunkPreloadManager`）
-  - ✅ 支持“下一片段预热”（`MODE_PREWARM`，按提前量预载下一片段首帧区域）与“结束释放差集复用”：释放时 `playerNeed ∩ sentCameraChunks` 保留复用，其余相机块补 forget，并按差集补发玩家区（`ChunkPreloadManager`）
-  - ✅ 预加载配置集中在 `Config`：`preloadEnabled` 总闸、`preloadReportInterval`、`preloadMaxBurstPerTick`、`preloadMaxRequestsPerTick`、`preloadRadiusCap`、`preloadForceRadius`/`preloadForceRadiusValue`、`preloadPrewarmLeadSeconds`/`preloadPrewarmRadius`/`preloadPrewarmRequestsPerTick`（`Config`、`ChunkPreloadManager`）
-  - ✅ `CameraAnchorManager` 纯坐标锚点（不创建世界实体）：记录玩家维度、相机中心、刷怪半径，供区块/刷怪/实体同步查询；`CameraAnchorVirtualPlayer` 仅是自然刷怪距离计算的纯坐标引用（`CameraAnchorManager`、`CameraAnchorVirtualPlayer`）
-  - ✅ `CameraEntitySyncManager` 为相机半径内实体创建专用 `ServerEntity` 转发给真实玩家，原版自动算移动/旋转/装备增量包，不做实体假人（`CameraEntitySyncManager`）
+- **相机中心同步与相机区实体**
+  - ✅ `CameraCenterManager`：服务端按客户端 `C2SCameraCenterRequestPacket` 的 START / END 与 `sessionId` 维护虚拟相机中心；在 `ChunkMap.move` 前由 `ServerChunkCacheCameraMixin` 临时替换玩家的位置视图，让原版 ticket 加载、发送与遗忘围绕相机中心运转，不自建区块差集（`CameraCenterManager`、`ServerChunkCacheCameraMixin`）
+  - ✅ 客户端 `CameraCenterReporter` 在有活跃 CAMERA 片段时上报相机位置，空档或无镜头时上报玩家位置；脚本没有 CAMERA 轨道时不启用相机中心（`CameraCenterReporter`、`CameraCenterManager`）
+  - ✅ `CameraViewManager`：跨维度视图按 `(玩家, 视图 id)` 独立维护 ticket、区块差集与实体配对，玩家本体留在原维度（`CameraViewManager`、`CameraViewReporter`）
+  - ✅ `CameraAnchorManager` 是纯坐标锚点，不创建世界实体；`CameraAnchorVirtualPlayer` 仅作自然刷怪距离计算；相机区实体由 `CameraEntityStream` 与 `ChunkMapCameraEntityMirrorMixin` 转发，不使用实体假人（`CameraAnchorManager`、`CameraEntityStream`）
 - **条件求值器**
   - ✅ `Evaluators` 为每种触发器提供静态求值方法（`Evaluators`）
   - ✅ location：维度匹配 + 方块区域（corner1/corner2）或 圆心+半径 判断（`Evaluators`）
@@ -63,10 +69,8 @@
   - ✅ id 模式匹配支持 `*` 通配、`mod:*` 前缀、裸名包含匹配（`Evaluators.matchesId`）
 - **触发器动作**
   - ✅ `TriggerAction` 动作接口，动作在玩家上下文执行（`TriggerAction`）
-  - ✅ `StartPlaybackAction`：取脚本原始 JSON 通过 `S2CPlayScriptPacket` 发送给玩家开始播放（`StartPlaybackAction`）
-  - ✅ `StopPlaybackAction`：通过 `S2CStopScriptPacket` 通知客户端停止指定脚本（`StopPlaybackAction`）
-  - ✅ `PlaySoundAction`：以 MASTER 音源向玩家发送 `ClientboundSoundPacket` 播放音效（`PlaySoundAction`）
-  - ✅ `ExecuteCommandAction`：以玩家命令源（权限 4、抑制输出）执行命令，支持 `&&` 命令链（`ExecuteCommandAction`）
+  - ✅ 内置触发器动作只有 `StartPlaybackAction`：取脚本原始 JSON 通过 `S2CPlayScriptPacket` 发送给玩家开始播放（`StartPlaybackAction`）
+  - ✅ 停止播放由命令 `/icinematics stop`、`ServerPlaybackApi` 与跳过投票达标广播发送 `S2CStopScriptPacket`；音效与命令改由脚本规则动作 `play_sound` / `emit_command` 等承担，不再是触发器动作类（`CinematicCommand`、`ServerPlaybackApiImpl`、`RuleActionRunner`）
 - **脚本事件管理（服务端播放会话）**
   - ✅ `ScriptEventManager` 单例按脚本 id 维护播放会话（观看者集合、跳过投票集合、已触发关键帧集合）（`ScriptEventManager`）
   - ✅ 播放开始时登记观看者，支持多玩家同播一个脚本（`ScriptEventManager`）
@@ -75,11 +79,11 @@
   - ✅ 支持暂停/恢复信号：记录暂停起止 tick，恢复时累计暂停时长，暂停期间不触发关键帧（`ScriptEventManager`）
   - ✅ 跳过投票：长按跳过键发 `C2SSkipVotePacket`（脚本 id + 播放实例 id），**只计票**，投票者本人继续播放；分母为该实例**当前在场**观众数（不含已离开者），重复投票被吞掉；票数达 `neededVotes(viewers, ratio)` 时对该批**全部在场者**发 `S2CStopScriptPacket` 统一停止并清账本（不产生 `SKIPPED`），未达标时逐人发 `S2CSkipVoteUpdatePacket`（`ScriptEventManager`、`Config`）
   - ✅ 提供会话状态查询：isScriptActive/isPlayerPlayingScript/isFullyComplete/getRemainingViewers（`ScriptEventManager`）
-- **触发器状态存储**
-  - ✅ `TriggerStateStore` 单例按玩家持久化触发状态，存储于世界存档 `immersive_cinematics/trigger_state/<uuid>.snbt`（SNBT 文本格式，临时文件+原子替换写入）（`TriggerStateStore`）
-  - ✅ 玩家登录时加载、退出时保存并卸载、服务端停止/世界保存时全量保存（`TriggerStateStore`）
-  - ✅ `PlayerTriggerState` 维护每玩家的 已触发触发器集合（脚本→触发器 id）与已完成脚本集合，带脏标记避免无变化写入（`PlayerTriggerState`）
-  - ✅ 提供查询与变更 API：isTriggered/markTriggered、resetScript/resetAll、isScriptCompleted/markScriptCompleted（`TriggerStateStore`、`PlayerTriggerState`）
+- **事实账本（触发器状态）**
+  - ✅ `FactLedger` 按玩家分片维护事实，持久化到世界存档 `immersive_cinematics/trigger_state/<uuid>.snbt`（SNBT v2：`{version:2, facts:[...]}`；只写 `PERSISTENT` 事实，临时文件 + `ATOMIC_MOVE`）（`FactLedger`）
+  - ✅ 玩家登录 `loadForPlayer`、退出 `unloadForPlayer`、服务端停止 `saveAll`；维度卸载与关服同时清理相机中心、跨维度视图与音频监听状态（`ServerEventHandler`、`FactLedger`）
+  - ✅ `PlayerFacts` 按 `FactType` 分片：常驻索引提供累计口径 `exists` / `count` / `last`，保留集提供 `anyWithin` / `lastWithin` / `lastMatching`；脏位只由持久事实置起（`PlayerFacts`、`FactType`）
+  - ✅ 跳过票实例索引（script → instance → 投票者）与事实同步维护，供幂等判定与票数统计（`FactLedger`）
 
 ## 新增触发器类型的注册清单
 
@@ -89,7 +93,7 @@
 |---|------|--------|
 | 1 | `trigger/server/evaluator/Evaluators.java` | 求值器 `evaluateXxx(player, conditions)`；需要跨 tick 记忆的再加 per-player tracker（玩家退出时清理） |
 | 2 | `ImmersiveCinematics.registerTriggerTypes()` | 一行注册：id / `ListenStrategy` / 轮询间隔（事件驱动填 0）/ 求值器方法引用 |
-| 3 | `handler/ServerEventHandler.java` | **仅事件型**：事件入口记录 tracker 状态后调 `TriggerEngine.INSTANCE.onGameEvent("<type>", player)` |
+| 3 | `handler/ServerEventHandler.java` | **仅事件型**：事件入口先写事实（`recordEvent`），再调 `TriggerEngine.INSTANCE.onGameEvent("<type>", player)` |
 | 4 | `script/schema/TriggerSchemas.java` | `typeList()` 加 id（编辑器下拉顺序）+ `all()` 登记 conditions 字段表（`FieldDef`：type / default / required / enum） |
 | 5 | `docs/TRIGGER_TYPES.md`（表格 + 示例）、`docs/AI_SCRIPTING_GUIDE.md` | 类型详情 |
 

@@ -1,15 +1,19 @@
+> **0.4.0 模块参考**
+>
+> 本文按 `0.4.0` 源码整理，说明外部工具、视频覆盖、音频解码与预览捕获。脚本字段以 [SCRIPT_FORMAT.md](../SCRIPT_FORMAT.md) §4.3 / §4.6 为准；状态标记见 [模块索引](./README.md)。
+
 # media（媒体：外部工具、视频覆盖、音频解码、预览捕获）
 
 对应路径：
-- 媒体核心：`common/src/main/java/com/immersivecinematics/immersive_cinematics/media/`
+- 媒体核心：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/media/`
   - `video/`：`Ffmpeg`、`VideoFiles`、`VideoProbe`、`VideoDecoder`、`VideoFrameTexture`、`VideoLayer`、`VideoAudioTrack`、`VideoAudioInstance`、`ProcessPcmStream`、`VideoMetadata`、`DecodedFrame`
   - `audio/`：`ExternalPcmDecode`
   - `capture/`：`CaptureHub`、`CapturedFrame`
   - `ErrorTexture`：全工程共享的坏素材纹理
-- 编辑器预览侧：`common/src/main/java/com/immersivecinematics/immersive_cinematics/webui/`（`PreviewConfig`、`PreviewStreamer`、`PreviewEncoder`、`H264AuSplitter`、`PreviewProtocol`）
-- 捕获挂点：`common/src/main/java/com/immersivecinematics/immersive_cinematics/mixin/GameRendererMixin.java`（原版 `Gui.render` 之后调用 `CaptureHub.onHudRendered`）
+- 编辑器预览侧：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/editor/webui/`（`PreviewConfig` 在 `editor/shared/`；`PreviewStreamer`、`PreviewEncoder`、`H264AuSplitter`、`PreviewProtocol`）
+- 捕获挂点：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/mixin/GameRendererMixin.java`（原版 `Gui.render` 之后调用 `CaptureHub.onHudRendered`）
 
-> **验证边界**：本文按当前源码快照（HEAD `4b49c68`）整理，只写源码可核实的行为；**未做游戏内验收**——没有实机播放、真实 ffmpeg/ffprobe 进程、音频输出、多客户端同时预览或前端解码的联调记录。脚本字段口径见 [SCRIPT_FORMAT](../SCRIPT_FORMAT.md) §4.3 / §4.6；编辑器服务端消息与预览屏见 [editor](./editor.md)。
+> **验证边界**：本文按 `0.4.0` 源码整理，只写源码可核实的行为；**未做游戏内验收**——没有实机播放、真实 ffmpeg/ffprobe 进程、音频输出、多客户端同时预览或前端解码的联调记录。脚本字段口径见 [SCRIPT_FORMAT](../SCRIPT_FORMAT.md) §4.3 / §4.6；编辑器服务端消息与预览屏见 [editor](./editor.md)。
 
 ## 一、外部工具定位（`Ffmpeg`）
 

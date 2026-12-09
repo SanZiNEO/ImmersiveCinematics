@@ -1,5 +1,13 @@
 # Immersive Cinematics — 触发类型参考
 
+## 内置类型与扩展入口
+
+内置 **27 种具名触发器**：
+
+`login`、`location`、`advancement`、`biome`、`entity_kill`、`entity_interact`、`block_interact`、`item_on_interact`、`dimension_change`、`item_craft`、`item_use`、`item_consume`、`item_release`、`item_instant_use`、`item_use_interrupt`、`item_pickup`、`item_drop`、`xp`、`dimension`、`observation`、`inventory`、`structure`、`gamestage`、`facing`、`all_of`、`any`、`death`。
+
+另有常驻扩展入口 `judgment`：它不是第 28 种内置具名触发器，而是第三方模组通过 `ImmersiveCinematicsApi.registerJudgment(...)` 登记的判定叶子，写法见 §29。下文 §1–§28 按功能分节；§27 讲组合器内的前置条件写法，不是独立触发器类型。
+
 ## 触发器身份与连续语义
 
 以下字段对**所有**触发器类型通用（下文各类型小节只描述各自的 `conditions`）：
@@ -24,8 +32,8 @@
 | `delay` | number | 否 | 触发后延迟执行（秒），默认 `0` |
 | `conditions` | object | 否 | 各类型特有的条件，见下方 |
 | `continuity` | object | 否 | `{ "sweep": bool, "dwell": tick, "window": tick }`：连续判定语义，见上文「触发器身份与连续语义」。缺省走旧快速路径 |
-| `on_enter` | boolean | 否 | 仅位置类触发器有效：设为 `true` 后只在首次进入区域时触发，已在区域内不重复；离开区域后复位，可再次进入触发（0.3.6 修复）。播放期间不更新状态机，跳过镜头不会立刻重播。默认 `false` |
-| `exit_buffer` | number | 否 | 配合 `on_enter` 使用：玩家离开触发区域多少格后才标记为"已离开"，防止区域边界抖动导致反复触发。外扩按 `corner1` 为最小角、`corner2` 为最大角计算，角落点写反会让该轴外扩变缩小（见 `plans/0.3.6/feedback-0.3.5/03-exit-buffer-corner-order.md`）。默认 `0` |
+| `on_enter` | boolean | 否 | 仅位置类触发器有效：设为 `true` 后只在首次进入区域时触发，已在区域内不重复；离开区域后复位，可再次进入触发（0.4.0 修复）。播放期间不更新状态机，跳过镜头不会立刻重播。默认 `false` |
+| `exit_buffer` | number | 否 | 配合 `on_enter` 使用：玩家离开触发区域多少格后才标记为"已离开"，防止区域边界抖动导致反复触发。外扩按 `corner1` 为最小角、`corner2` 为最大角计算，角落点写反会让该轴外扩变缩小。默认 `0` |
 | `poll_interval` | int | 否 | **检测频率覆盖**（tick，`1`~`600`）：只改本触发器的轮询节奏，**仅轮询类触发器有效**。生效链 = 触发器级 `poll_interval` ?? 脚本级 `meta.trigger_poll_interval` ?? 类型级默认（`Config.triggerPollInterval_*`，见各类型小节）。事件驱动触发器写 = 无效（提示，事件驱动不轮询）。非法值（越界 / 非整数）解析期告警并按"未写"处理 |
 | `requires` | array | 否 | **前置依赖（解锁条件）**：全部满足才允许触发。旧写法为前置脚本 id 字符串数组（如 `"requires": ["script_a"]`），等价于要求脚本 A **播放完成**（开始播放且结束播放，跳过/打断/自然播完都算）；也支持对象型：`{ "type": "script_played", "script": "A" }`、`{ "type": "script_started", "script": "A" }`、`{ "type": "script_completed", "script": "A" }` 以及其它模组注册的自定义前置类型。缺省 = 无前置（立即待命） |
 
@@ -38,7 +46,7 @@
 - `"village"` — 子串匹配（无冒号时，匹配任何包含 `village` 的 ID）
 - `"*"` — 任意匹配
 
-### 检测频率可配（0.3.6）
+### 检测频率可配（0.4.0）
 
 轮询类触发器的检测间隔按三级回落，只影响轮询节奏，不影响条件语义：
 
@@ -845,7 +853,25 @@
 
 ---
 
-## 完整示例
+## 29. `judgment`（第三方判定扩展入口）
+
+`judgment` 可出现在触发器顶层条件、`all_of` / `any` 子项，以及脚本级规则的条件树：
+
+```json
+{
+  "type": "judgment",
+  "conditions": { "id": "mymod:is_sneaking", "args": { "strict": true } }
+}
+```
+
+- 判定 id 使用 `modid:name`，由第三方模组在初始化期经 `ImmersiveCinematicsApi.registerJudgment(id, arguments, judgment)` 登记；未登记或参数不符在解析 / 校验期报错。
+- `args` 可省略；键与类型按注册方声明的 `ObjectDef` 校验，只接受静态值，不接受关键帧。
+- 求值返回布尔。触发器侧在服务端轮询 / 事件线程调用，规则侧在客户端主线程调用；单个判定抛出的异常被隔离。
+- `judgment` 不计入 27 种内置具名触发器，也不替代内置类型。
+
+---
+
+## 触发定义示例
 
 ```json
 {
@@ -853,7 +879,6 @@
     "id": "my_cinematic",
     "name": "示例脚本",
     "author": "ImmersiveCinematics",
-    "version": 3,
     "triggers": [
       {
         "id": "on_login",

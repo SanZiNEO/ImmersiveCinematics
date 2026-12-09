@@ -1,6 +1,12 @@
+> **0.4.0 模块参考**
+>
+> 本文按 `0.4.0` 源码整理，说明运行时行为并集、退出原因、跳过投票、输入路由与键位。脚本字段以 [SCRIPT_FORMAT.md](../SCRIPT_FORMAT.md) 为准；状态标记见 [模块索引](./README.md)。
+
 # control（运行时控制）
 
-对应路径：`common/src/main/java/com/immersivecinematics/immersive_cinematics/control/`
+对应路径：
+- 纯枚举：`core/src/main/java/com/immersivecinematics/immersive_cinematics/control/`（`ExitReason`、`InputTarget`）
+- 运行时：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/control/`（`CinematicController`、`InputRouter`、`FlightModeManager`、`CinematicKeyBindings`、`SkipHudRenderer`）
 
 ## 运行时行为并集
 
@@ -73,7 +79,7 @@
 | 键位 | 缺省键 | 作用 |
 |---|---|---|
 | `SKIP_KEY` | C | 长按投一张跳过票（不退出播放） |
-| `EDITOR_WEBUI_OPEN` | F9 | 打开 WebUI 预览屏（关闭后 500ms 冷却） |
+| `EDITOR_OPEN` | F6 | 打开编辑器载体（默认 WebUI 预览屏；关闭后 500 ms 冷却） |
 | `EDITOR_FLIGHT` | F7 | 飞控开关 |
 | `EDITOR_FLIGHT_FOV_IN` / `OUT` | `=` / `-` | FOV 微调 |
 | `EDITOR_FLIGHT_ZOOM_IN` / `OUT` | `]` / `[` | 变焦微调 |

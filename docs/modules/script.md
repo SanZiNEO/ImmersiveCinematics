@@ -1,16 +1,12 @@
-> **过期文档（OUTDATED）——不得作为当前设计或实施依据**
+> **0.4.0 模块参考**
 >
-> 本文未随最新设计更新，仅保留作历史参考。AI 与自动化工具不得据此推断当前格式、功能状态、接口或实施要求，也不得直接照搬其中示例用于新实现。
->
-> 当前规划请先查阅 [0.3.6 计划状态索引](../../plans/0.3.6/README.md) 与 [I 轮实施基准](../../plans/0.3.6/I-script-core/README.md)，再按状态查阅对应未完成轮次。
->
-> 计划目标不代表已经实现；核实当前代码行为时须结合源码，不得将旧文或未实现计划当作现状。
->
-> 本次更新（2026-11-06，I-5）：按 `objects` 单格式重写本页事实；**横幅保留**——后续轮次（J 媒体、Z 编辑器）仍会改脚本栈，本页不作为权威。
+> 本文按 `0.4.0` 源码整理，说明脚本模型、解析/校验、Schema 与轨道播放器。字段级完整表以 [SCRIPT_FORMAT.md](../SCRIPT_FORMAT.md) 为准；状态标记见 [模块索引](./README.md)。
 
 # script（脚本系统）
 
-对应路径：`common/src/main/java/com/immersivecinematics/immersive_cinematics/script/`
+对应路径：
+- 纯模型、Schema 与校验：`core/src/main/java/com/immersivecinematics/immersive_cinematics/script/`（`object/`、`schema/`、`rule/`、`path/`、`identity/`、`execution/`、`event/`、`track/`）
+- 运行时与轨道播放器：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/script/`（含 `execution/`、`rule/runtime/`、`schema/SchemaExporter`）
 
 ## 一、格式与解析
 
@@ -75,9 +71,9 @@
 
 ## 七、已知问题
 
-- 内联 timeline 片段的**默认 `exit` 不会执行**：`ClipBranchController.poll()` 只在 `branching`（规则启动的分支）时工作，普通片段播完没人读出口策略 → `I-BACKLOG.md` I5-R4。
+- 内联 timeline 片段的**默认 `exit` 不会执行**：`ClipBranchController.poll()` 只在 `branching`（规则启动的分支）时工作，普通片段播完没人读出口策略。
 - 多人服务器下编辑器预览无法解析结构类目标（客户端无服务端访问）；服务端 `/icinematics play` 推送前替换为坐标，不受影响。
 - `CinematicAudioInstance` 构造器仍对含非 ASCII 字符的文件名统一打警告。其中本地 `.ogg` 使用 `stb_vorbis_decode_filename` 的文件名入口，存在 Windows 路径编码风险；`source=minecraft` 走内存解码、`.wav` 走 `javax.sound`、扩展格式把路径作为 FFmpeg 进程参数，不经过该 C 文件名入口。不要将该警告泛化为所有格式都会因中文路径失败；本轮未做各格式的中文路径实机验收。
 - `AUDIO` 的 `fade_in + fade_out > duration` 现在是**校验期错误**（`ObjectValidator`），不再静默跳过。
 
-> 本章媒体/音频条目的事实基线：源码 HEAD `4b49c68`（J 轮媒体已合入）。本轮只做源码对照同步，未做游戏内实机验收；页面顶部的历史警告仍然有效。
+> 媒体/音频条目的事实基线：`0.4.0` 源码。只做源码对照，未做游戏内实机验收。

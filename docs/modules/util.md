@@ -1,14 +1,12 @@
-> **过期文档（OUTDATED）——不得作为当前设计或实施依据**
+> **0.4.0 模块参考**
 >
-> 本文未随最新设计更新，仅保留作历史参考。AI 与自动化工具不得据此推断当前格式、功能状态、接口或实施要求，也不得直接照搬其中示例用于新实现。
->
-> 当前规划请先查阅 [0.3.6 计划状态索引](../../plans/0.3.6/README.md) 与 [I 轮实施基准](../../plans/0.3.6/I-script-core/README.md)，再按状态查阅对应未完成轮次。
->
-> 计划目标不代表已经实现；核实当前代码行为时须结合源码，不得将旧文或未实现计划当作现状。
+> 本文按 `0.4.0` 源码整理，说明数学、资源路径、文本资源、纹理/GIF、定位与日志工具。脚本字段以 [SCRIPT_FORMAT.md](../SCRIPT_FORMAT.md) 为准；状态标记见 [模块索引](./README.md)。
 
 # util（工具类）
 
-对应路径：`common/src/main/java/com/immersivecinematics/immersive_cinematics/util/`
+对应路径：
+- 纯工具：`core/src/main/java/com/immersivecinematics/immersive_cinematics/util/`（`MathUtil`、`Clock`、`GameClock`、`PreviewClock`、`ErrorLog`、`AudioConstants`）
+- 运行时工具：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/util/`（`ResourcePath`、`LangResources`、`TextureLoader`、`GifAnimation`、`StructureLocator`、`BlockLocator`、`FatalErrors` 等）
 
 功能树：
 
@@ -20,7 +18,7 @@
 - **资源路径**
   - ✅ `ResourcePath` 统一管理外部资源（音频/图片/视频）路径：根目录 `<游戏目录>/immersive_cinematics/resource/`，提供路径解析、存在性检查和目录创建；`resolve` 允许子目录、不保证文件存在。单机、联机、编辑器共用本地资源目录，不做文件同步；缺失由 `CinematicAudioInstance`、`TextureLoader`、`VideoLayer` 等消费点处理，具体失败行为见 [media 模块](media.md)。
   - ✅ 外部解码工具不在该目录：`ffmpeg` / `ffprobe` 固定放 `<游戏目录>/ffmpeg/`（Windows 带 `.exe`），不读 `PATH`、无配置项；查找结果按游戏目录缓存（含「不存在」这一负结果），无客户端实例（专用服务器）时返回 `null` 不抛异常（`Ffmpeg`）
-- **文本资源（脚本 i18n，0.3.6）**
+- **文本资源（脚本 i18n，0.4.0）**
   - ✅ `LangResources` 把 `@lang:<key>` 解析成客户端当前语言的译文：字典 = `<resource>/lang/<语言>.json`（扁平 `key → 译文`），回退链 = 当前语言 → `en_us` → 原样显示引用串；`@@lang:` 转义为字面 `@lang:`；key 语法 = 一段或多段 `[a-zA-Z0-9_]{1,32}` 用 `.` 连接，语言代码严格小写（不合格回落 `en_us`）；进程内缓存（改译文重启生效）、缺失只记日志不阻塞播放；`readDictionary(Path)` 供编辑器列举复用同一口径（`LangResources`、消费点 `OverlayTrackPlayer` 字幕分支与 `ScriptGraphService` 的 `description`）
 - **纹理/GIF 加载**
   - ✅ `TextureLoader` 从资源目录加载 PNG/GIF：静态图注册为 `DynamicTexture`，GIF 拆帧后由 `GifAnimation` 轮播；以 `immersive_cinematics:<文件名>` 注册，带缓存与清空缓存接口（`TextureLoader`）
@@ -36,4 +34,4 @@
 
 - `TextureLoader.clearCache()` 无调用方：纹理缓存只在进程生命周期内累积，资源重载后不会自动清空（来源：`TextureLoader`）
 
-> 本次同步的事实基线：源码 HEAD `4b49c68`。`ResourcePath` / ffmpeg 定位条目只按源码核对，未做游戏内实机验收；页面顶部的历史警告仍然有效。
+> 事实基线：`0.4.0` 源码。`ResourcePath` / ffmpeg 定位条目只按源码核对，未做游戏内实机验收。

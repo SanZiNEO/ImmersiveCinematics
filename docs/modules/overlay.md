@@ -1,14 +1,13 @@
-> **过期文档（OUTDATED）——不得作为当前设计或实施依据**
+> **0.4.0 模块参考**
 >
-> 本文未随最新设计更新，仅保留作历史参考。AI 与自动化工具不得据此推断当前格式、功能状态、接口或实施要求，也不得直接照搬其中示例用于新实现。
->
-> 当前规划请先查阅 [0.3.6 计划状态索引](../../plans/0.3.6/README.md) 与 [I 轮实施基准](../../plans/0.3.6/I-script-core/README.md)，再按状态查阅对应未完成轮次。
->
-> 计划目标不代表已经实现；核实当前代码行为时须结合源码，不得将旧文或未实现计划当作现状。
+> 本文按 `0.4.0` 源码整理，说明覆盖层、颜色遮罩、图片/视频与字幕的现行实现。脚本字段以 [SCRIPT_FORMAT.md](../SCRIPT_FORMAT.md) §4.6 为准；状态标记见 [模块索引](./README.md)。
 
 # overlay（覆盖层系统）
 
-对应路径：`common/src/main/java/com/immersivecinematics/immersive_cinematics/overlay/`
+对应路径：
+- 纯几何：`core/src/main/java/com/immersivecinematics/immersive_cinematics/overlay/`（`CanvasTransform`、`ImageGeometry`）
+- 运行时层：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/overlay/`
+- 视频层：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/media/video/`
 
 功能树：
 
@@ -23,7 +22,7 @@
 - **渲染入口**
   - ✅ `CinematicOverlay` 为 HUD 渲染入口：相机激活或有层正在动画时才渲染覆盖层，否则跳过（`CinematicOverlay`）
   - ✅ 提供 overlay 白名单标识 `OVERLAY_ID = "cinematic_overlay"` 供 HUD 拦截放行（`CinematicOverlay`）
-- **统一参数与几何解算（0.3.6 步骤 4；口径见 [`D-transition/variable-frame.md` §4.2](../../plans/0.3.6/D-transition/variable-frame.md)）**
+- **统一参数与几何解算（0.4.0；字段口径见 [SCRIPT_FORMAT §4.6](../SCRIPT_FORMAT.md)）**
   - ✅ `CanvasTransform`：统一参数默认值（位置 0.5 / 锚点 0.5 / 缩放 1 / opacity 1 / z_index 10）、编辑基准分辨率缺省常量（1920×1080）、分辨率转义纯函数 `resolutionEscape(wBase, hBase, wPlay, hPlay) = min(W播/W基, H播/H基)`（任一 ≤ 0 → 0，调用方按退化不绘制）、`element(...)` 元素几何解算（窗口百分比位置 + 元素自身锚点 + 素材像素基准 + 缩放 → 元素框，全程浮点比例域）；**不引用任何 MC 类、不做渲染**（`CanvasTransform`）
   - ✅ `ImageGeometry.compute`：图片层与视频层共用的几何计算（纯算术、不引用 MC 类）——先算 `k`，以调用方传入的素材像素尺寸 × `k` 为基准交给 `CanvasTransform.element`，返回浮点 `Rect`；`k <= 0` 返回全 0 矩形。**调用方的尺寸口径不同**：`ImageLayer.render` 传裁切后的 `srcW/srcH`，`VideoLayer.render` 传完整源分辨率 `materialWidth/materialHeight`，不能据此认为两层裁切后元素框完全相同（`ImageGeometry`、`ImageLayer`、`VideoLayer`）
   - ✅ 共有放置参数：位置为播放窗口百分比（不钳制），缩放绕元素锚点；`k` 来自 `meta.base_resolution`（缺省 1920×1080）。图片按裁切后素材大小决定元素框；视频在完整素材决定的元素框中绘制所选区域。画布为窗口，无 `fit` 适配字段；具体字段见 [SCRIPT_FORMAT §4.6](../SCRIPT_FORMAT.md)。
@@ -34,7 +33,7 @@
 - **内置层：颜色遮罩（fade）**
   - ✅ `FadeLayer`（默认 zIndex=10）：**纯色 + `full` + `normal`** 保留原有 `GuiGraphics.fill` 全窗口矩形快路径（不建 FBO / shader），颜色由 `#RRGGBB` 解析、透明度由关键帧 opacity 驱动，旧 fade 与规则 `overlay_set` 的临时 fade 行为不变（`FadeLayer`）
   - ✅ 字段归属：在 OVERLAY 内，`gradient` / `mask_shape` / `blend_mode` 与关键帧 `mask_*` / `gradient_*` 只属于 `layer_type=fade`（`blend_mode` 另也用于 ADJUST 轨）；`image` / `subtitle` 写入会被解析 / 校验拒绝，字幕不做裁切。CAMERA 的同名 `mask_shape` / `mask_*` 是 lane 合成遮罩（见 [camera 模块](camera.md)），两者不互通；CAMERA 不接受 `gradient` / `gradient_*` / `blend_mode`（`ScriptParser`、`ScriptValidator`、`FadeLayer`）
-  - ✅ 高级颜色遮罩（0.3.6 D4–D7）：clip 的 `gradient` / `mask_shape` / `blend_mode` 与关键帧 `color` 由 `ColorMaskSpec` 在解析期归一化并缓存（无 MC / GL 依赖，`Clip#getColorMaskSpec()` 懒缓存）；关键帧 `mask_*` / `gradient_*` 几何由 `OverlayTrackPlayer` 逐帧采样后送入层。声明渐变、`rect` / `circle` 或非 `normal` 混合时，`FadeLayer` 持有一个 `ColorMaskRenderer` 走专用 `ic_color_mask` core shader。覆盖形状 `full` / `rect`（窗口比例中心与宽高）/ `circle`（中心 + 短边比例半径，非方形窗口仍为真圆）；`linear` 方向角 / `radial` 中心与短边比例半径均按关键帧逐帧送入（`ColorMaskSpec`、`ColorMaskRenderer`、`FadeLayer`）
+  - ✅ 高级颜色遮罩（0.4.0）：clip 的 `gradient` / `mask_shape` / `blend_mode` 与关键帧 `color` 由 `ColorMaskSpec` 在解析期归一化并缓存（无 MC / GL 依赖，`Clip#getColorMaskSpec()` 懒缓存）；关键帧 `mask_*` / `gradient_*` 几何由 `OverlayTrackPlayer` 逐帧采样后送入层。声明渐变、`rect` / `circle` 或非 `normal` 混合时，`FadeLayer` 持有一个 `ColorMaskRenderer` 走专用 `ic_color_mask` core shader。覆盖形状 `full` / `rect`（窗口比例中心与宽高）/ `circle`（中心 + 短边比例半径，非方形窗口仍为真圆）；`linear` 方向角 / `radial` 中心与短边比例半径均按关键帧逐帧送入（`ColorMaskSpec`、`ColorMaskRenderer`、`FadeLayer`）
   - ✅ 混合：`normal` / `multiply` / `screen` / `soft_light` / `overlay`，公式与 ADJUST 轨共用 W3C 口径（`soft_light` 分支看 src、D 曲线作用于 base）；入口先 `guiGraphics.flush()`，保存 / 恢复 shader、纹理单元、blend、depth、colorMask、scissor、framebuffer / viewport；非 `normal` 先把主 framebuffer 复制到可复用 scratch 再采样，避免读写同一纹理；输出只改 RGB，区域外像素、后续 GUI 与 framebuffer alpha 不受影响（`ColorMaskRenderer`、`ic_color_mask.fsh`）
   - ✅ 渐变实现：stops 在 CPU 侧烘成 1024×1 RGB LUT（首尾对齐 `t=0/1`、段内线性、LINEAR 过滤），每个高级层只建一次；stops 定义在 clip 级且整段固定，关键帧只驱动方向 / 中心 / 半径。1024 是**实现采样精度**：任意密集 / 极窄区间的 stops 不保证逐像素与解析式完全一致，不声明误差上限（`ColorMaskRenderer`）
   - ✅ 渐出：`startFadeOut()` 起 0.5s 把渲染不透明度按系数 1→0 乘到关键帧 opacity 上（渐出期间关键帧继续驱动，不互相覆盖）；渐出中 `isAnimating()=true`（`FadeLayer`）
@@ -49,11 +48,11 @@
 - **内置层：字幕（subtitle）**
   - ✅ `SubtitleLayer`（默认 zIndex=10）：渲染文字，支持多行（`\n` 分隔），**位置 = 播放窗口归一化（0~1，基准矩形中心）**，缩放绕 `anchor_x/anchor_y`，字号两级缩放（`font_scale` 矩阵缩放决定文字块基准尺寸 + `scale_x/y` 素材像素倍数，两者与 `k` 同乘），透明度由 opacity 控制，pose 浮点平移亚像素平滑（`SubtitleLayer`）；无渐出动画（退场 = 下一帧硬停）
   - 字幕保持完整文本，不消费 `source`；取材适用于图片、视频与相机画面 lane。共有几何参数不代表全部类别支持全部能力。
-  - ✅ 文本资源（0.3.6）：字幕文本在创建层时由 `OverlayTrackPlayer` 经 `LangResources.resolve` 解析；`@lang:<key>` 按客户端当前语言查 `resource/lang/<语言>.json`，依次回退 `en_us` 和原样引用串，普通文案原样透传；解析发生在分行之前，见 [util 文本资源](util.md)。
+  - ✅ 文本资源（0.4.0）：字幕文本在创建层时由 `OverlayTrackPlayer` 经 `LangResources.resolve` 解析；`@lang:<key>` 按客户端当前语言查 `resource/lang/<语言>.json`，依次回退 `en_us` 和原样引用串，普通文案原样透传；解析发生在分行之前，见 [util 文本资源](util.md)。
   - ⚠️ **MC 透明度补全坑**：`Font.adjustColor()` 会把 alpha 高 6 位为 0 的颜色（alpha 0~3，透明度 <1.6%）补成完全不透明——低透明度文字反而满透明度渲染。渲染层已用 `alpha < 4` 跳过规避；**未来任何走 Font.drawString 的 fade/文字动画都必须避开该区间**（ImageLayer 走 shader 颜色不受影响）
-- **画中画：由画面 lane 实现（0.3.6 起）**
-  - ✅ 覆盖层不再提供 `pip` 层：`PipLayer` 已删除。画中画由 CAMERA lane 的 `dest`（目标矩形）、`source`（取材）与 `opacity` 实现，见 [画面合成](../../plans/0.3.6/F-playback/camera-composition.md) 与 [SCRIPT_FORMAT §4.1](../SCRIPT_FORMAT.md)；不能把 OVERLAY 视频层等同于另一条游戏相机 lane。
+- **画中画：由画面 lane 实现（0.4.0 起）**
+  - ✅ 覆盖层不再提供 `pip` 层：`PipLayer` 已删除。画中画由 CAMERA lane 的 `dest`（目标矩形）、`source`（取材）与 `opacity` 实现，见 [camera 模块](camera.md) 与 [SCRIPT_FORMAT §4.1](../SCRIPT_FORMAT.md)；不能把 OVERLAY 视频层等同于另一条游戏相机 lane。
 - **扩展接口**
   - ✅ `OverlayLayer` 接口定义统一契约：render/isVisible/getZIndex/**owner**/reset/**close**，动画相关提供默认实现（tick/startFadeOut/isAnimating —— 默认无动画 = 退场下一帧硬停），时间相关也提供默认实现（`setTime(double)` 默认空操作，只有 GIF / 视频这类按时间取帧的层重写；`opacityForLog()` 仅诊断日志用，不参与渲染），`close()` 默认空操作（无 GPU 资源的层无需实现；实现方仍需幂等），新层类型只需实现接口并注册（`OverlayLayer`）
 
-> 本次同步的事实基线：源码 HEAD `4b49c68`（J 轮媒体已合入）。图片 / 视频 / `setTime` 条目只按源码核对，未做游戏内实机验收；页面顶部的历史警告仍然有效。
+> 事实基线：`0.4.0` 源码。图片 / 视频 / `setTime` 条目只按源码核对，未做游戏内实机验收。

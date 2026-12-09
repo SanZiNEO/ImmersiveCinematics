@@ -1,4 +1,4 @@
-# AI / 自动化脚本编写指南（0.3.6）
+# AI / 自动化脚本编写指南（0.4.0）
 
 > 面向：用 AI 或脚本批量生成/修改过场脚本的人。
 > 字段级完整表在 [`SCRIPT_FORMAT.md`](SCRIPT_FORMAT.md)；本文只讲**怎么写对**、**哪里最容易写错**。
@@ -191,6 +191,6 @@
 
 ## 九、参考
 
-- 字段表：`SCRIPT_FORMAT.md`。
-- 设计口径：`plans/0.3.6/I-script-core/README.md`（对象模型 / 规则 / 路径 / 循环）。
-- 迁移说明与差异：`plans/0.3.6/I-script-core/migration-report.md`。
+- 字段表：[`SCRIPT_FORMAT.md`](SCRIPT_FORMAT.md)。
+- 触发类型：[`TRIGGER_TYPES.md`](TRIGGER_TYPES.md)。
+- 设计口径与迁移差异属于内部开发档案，不随 `0.4.0` 发布提供；本文与 `SCRIPT_FORMAT.md` 是现行规则来源。

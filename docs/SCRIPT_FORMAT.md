@@ -1,6 +1,6 @@
 # 脚本格式参考（objects 格式）
 
-ImmersiveCinematics 的脚本是一个 JSON 文件，用一条时间线描述镜头、声音、事件和屏幕效果。本文档描述当前的 `objects` 格式。旧写法（`meta.version`、`timeline.total_duration`、片段级 `keyframes` / `curve` / `rules` / `interpolation`）已全部移除，清单见第 7 节。
+ImmersiveCinematics 的脚本是一个 JSON 文件，用一条时间线描述镜头、声音、事件和屏幕效果。本文档描述 `0.4.0` 的现行 `objects` 格式。旧写法（`meta.version`、`timeline.total_duration`、片段级 `keyframes` / `curve` / `rules` / `interpolation`）已全部移除，清单见第 7 节。
 
 ## 1. 概览
 
@@ -445,18 +445,29 @@ ImmersiveCinematics 的脚本是一个 JSON 文件，用一条时间线描述镜
 
 | path | mode | type | interp | default | enum | requires |
 |---|---|---|---|---|---|---|
-| `event` | EVENT | EVENT_RECORD | NONE | — |  |  |
-| `event_type` | VALUE | STRING | NONE | command |  |  |
+| `command` | EVENT | STRING | NONE | — |  |  |
+| `position.x` | ANIMATED | FLOAT | LINEAR | — |  |  |
+| `position.y` | ANIMATED | FLOAT | LINEAR | — |  |  |
+| `position.z` | ANIMATED | FLOAT | LINEAR | — |  |  |
+| `position_mode` | VALUE | ENUM | NONE | relative | relative / absolute |  |
+| `yaw` | ANIMATED | FLOAT | ANGLE | — |  |  |
+| `pitch` | ANIMATED | FLOAT | LINEAR | — |  |  |
+| `rotation_mode` | VALUE | ENUM | NONE | direct | direct / smooth |  |
+| `look_at` | VALUE | BOOL | NONE | false |  |  |
+| `look_at_target_x` | ANIMATED | FLOAT | LINEAR | — |  |  |
+| `look_at_target_y` | ANIMATED | FLOAT | LINEAR | — |  |  |
+| `look_at_target_z` | ANIMATED | FLOAT | LINEAR | — |  |  |
 
-`objects` 真实夹具（`test_objects_event.json`）：
+`command` 的关键帧 `value` 是命令字符串，在关键帧 `time` 到达时执行；同一字符串可用 `&&` 分隔多条命令，空字符串表示占位（不执行）。片段内没有范围内关键帧时，可写静态 `"command": { "value": "/say ..." }`，作为 `time=0` 触发一次。
+
+`position.*`、`yaw`、`pitch`、`rotation_mode`、`look_at*` 只保存在对象模型中；服务端事件时间线只读取 `command`，位置与朝向不参与命令执行。
+
+示例（`objects.command.keyframes` 的 `value` 为字符串）：
 
 ```json
 { "type": "EVENT", "clips": [{ "start_time": 0, "duration": 4, "objects": {
-  "event_type": { "value": "command" },
-  "event": { "keyframes": [
-    { "time": 1, "value": { "command": "/say t=1", "event_type": "command" } },
-    { "time": 2, "value": { "command": "/say t=2", "event_type": "command",
-                            "position": { "x": 100, "z": -200 } } } ] } } }] }
+  "command": { "keyframes": [
+    { "time": 1, "value": "/say [objects] event t=1" } ] } } }] }
 ```
 
 ### 4.5 MOD_EVENT
