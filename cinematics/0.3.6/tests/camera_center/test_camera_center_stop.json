@@ -165,24 +165,15 @@
             "duration": 20,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 停止测试：5s 后执行 /icinematics stop"
-                    }
+                    "value": "say [相机中心] 停止测试：5s 后执行 /icinematics stop"
                   },
                   {
                     "time": 5.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "icinematics stop"
-                    }
+                    "value": "icinematics stop"
                   }
                 ]
               }

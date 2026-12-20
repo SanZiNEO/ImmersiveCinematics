@@ -165,38 +165,23 @@
             "duration": 30,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "gamemode spectator && gamerule spectatorsGenerateChunks true && time set midnight && gamerule doMobSpawning true && difficulty normal && kill @e[type=!player]"
-                    }
+                    "value": "gamemode spectator && gamerule spectatorsGenerateChunks true && time set midnight && gamerule doMobSpawning true && difficulty normal && kill @e[type=!player]"
                   },
                   {
                     "time": 5.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 观众模式：无 PLAYER ticket，验证相机刷怪门是否绕过 isSpectator"
-                    }
+                    "value": "say [相机中心] 观众模式：无 PLAYER ticket，验证相机刷怪门是否绕过 isSpectator"
                   },
                   {
                     "time": 20.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 20s：gateHit/attempts/spawned 应>0；对照组把 spectatorsGenerateChunks 设为 false 再跑"
-                    }
+                    "value": "say [相机中心] 20s：gateHit/attempts/spawned 应>0；对照组把 spectatorsGenerateChunks 设为 false 再跑"
                   },
                   {
                     "time": 29.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "gamemode survival && gamerule doMobSpawning true && time set day && say [相机中心] 已恢复 survival / 刷怪 / 白天（如需其他模式请手动切回）"
-                    }
+                    "value": "gamemode survival && gamerule doMobSpawning true && time set day && say [相机中心] 已恢复 survival / 刷怪 / 白天（如需其他模式请手动切回）"
                   }
                 ]
               }

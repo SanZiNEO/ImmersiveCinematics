@@ -165,45 +165,27 @@
             "duration": 60,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "time set midnight && gamerule doMobSpawning true && difficulty normal && kill @e[type=!player]"
-                    }
+                    "value": "time set midnight && gamerule doMobSpawning true && difficulty normal && kill @e[type=!player]"
                   },
                   {
                     "time": 5.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 洞穴：相机固定 (0,20,0)，玩家在地表；需普通世界"
-                    }
+                    "value": "say [相机中心] 洞穴：相机固定 (0,20,0)，玩家在地表；需普通世界"
                   },
                   {
                     "time": 20.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 20s：state 行 anchorY 应≈20，且与 cam.y 一致"
-                    }
+                    "value": "say [相机中心] 20s：state 行 anchorY 应≈20，且与 cam.y 一致"
                   },
                   {
                     "time": 40.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 40s：洞穴刷怪点应通过 24/128 格判定，spawned 应>0"
-                    }
+                    "value": "say [相机中心] 40s：洞穴刷怪点应通过 24/128 格判定，spawned 应>0"
                   },
                   {
                     "time": 60.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 结束：验收 anchorY≈20 且 spawned>0"
-                    }
+                    "value": "say [相机中心] 结束：验收 anchorY≈20 且 spawned>0"
                   }
                 ]
               }

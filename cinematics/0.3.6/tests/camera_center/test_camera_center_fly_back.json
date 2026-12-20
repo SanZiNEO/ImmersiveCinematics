@@ -177,31 +177,19 @@
             "duration": 30,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 起飞：村庄-300 往回飞向出生点，验证远端按玩家视距整块加载"
-                    }
+                    "value": "say [相机中心] 起飞：村庄-300 往回飞向出生点，验证远端按玩家视距整块加载"
                   },
                   {
                     "time": 15.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 15s：约 -150 格，一路看地形是否跟随"
-                    }
+                    "value": "say [相机中心] 15s：约 -150 格，一路看地形是否跟随"
                   },
                   {
                     "time": 30.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 结束：回到约 0 格；看全程是否有断块/虚空"
-                    }
+                    "value": "say [相机中心] 结束：回到约 0 格；看全程是否有断块/虚空"
                   }
                 ]
               }

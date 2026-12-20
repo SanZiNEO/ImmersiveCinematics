@@ -92,38 +92,23 @@
             "duration": 1,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:armor_stand ~ ~ ~ {NoGravity:1b,Marker:1b,CustomName:'\"ic_vline_bottom\"'}"
-                    }
+                    "value": "summon minecraft:armor_stand ~ ~ ~ {NoGravity:1b,Marker:1b,CustomName:'\"ic_vline_bottom\"'}"
                   },
                   {
                     "time": 0.01,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:armor_stand ~ ~10 ~ {NoGravity:1b,Marker:1b,CustomName:'\"ic_vline_top\"'}"
-                    }
+                    "value": "summon minecraft:armor_stand ~ ~10 ~ {NoGravity:1b,Marker:1b,CustomName:'\"ic_vline_top\"'}"
                   },
                   {
                     "time": 0.02,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:armor_stand ~ ~ ~ {NoGravity:1b,Marker:1b,CustomName:'\"ic_hline_west\"'}"
-                    }
+                    "value": "summon minecraft:armor_stand ~ ~ ~ {NoGravity:1b,Marker:1b,CustomName:'\"ic_hline_west\"'}"
                   },
                   {
                     "time": 0.03,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:armor_stand ~10 ~ ~ {NoGravity:1b,Marker:1b,CustomName:'\"ic_hline_east\"'}"
-                    }
+                    "value": "summon minecraft:armor_stand ~10 ~ ~ {NoGravity:1b,Marker:1b,CustomName:'\"ic_hline_east\"'}"
                   }
                 ]
               }

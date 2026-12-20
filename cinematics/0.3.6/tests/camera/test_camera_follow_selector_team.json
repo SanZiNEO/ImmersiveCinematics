@@ -92,31 +92,19 @@
             "duration": 12,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "team add ic_red"
-                    }
+                    "value": "team add ic_red"
                   },
                   {
                     "time": 0.2,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:iron_golem ~ ~2 ~"
-                    }
+                    "value": "summon minecraft:iron_golem ~ ~2 ~"
                   },
                   {
                     "time": 0.5,
-                    "value": {
-                      "event_type": "command",
-                      "command": "team join ic_red @e[type=minecraft:iron_golem,limit=1]"
-                    }
+                    "value": "team join ic_red @e[type=minecraft:iron_golem,limit=1]"
                   }
                 ]
               }

@@ -165,38 +165,23 @@
             "duration": 22,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "gamemode creative && gamerule doMobSpawning true && difficulty normal"
-                    }
+                    "value": "gamemode creative && gamerule doMobSpawning true && difficulty normal"
                   },
                   {
                     "time": 0.0001,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [camera-center] crossdim-clip: start (overworld)"
-                    }
+                    "value": "say [camera-center] crossdim-clip: start (overworld)"
                   },
                   {
                     "time": 2.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [camera-center] crossdim-clip: camera clip start -> the_end (79,61.6,-26)"
-                    }
+                    "value": "say [camera-center] crossdim-clip: camera clip start -> the_end (79,61.6,-26)"
                   },
                   {
                     "time": 22.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [camera-center] crossdim-clip: done"
-                    }
+                    "value": "say [camera-center] crossdim-clip: done"
                   }
                 ]
               }

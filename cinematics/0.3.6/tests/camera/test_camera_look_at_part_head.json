@@ -57,45 +57,27 @@
             "duration": 8,
             "id": "c1_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "kill @e[type=minecraft:iron_golem]"
-                    }
+                    "value": "kill @e[type=minecraft:iron_golem]"
                   },
                   {
                     "time": 0.1,
-                    "value": {
-                      "event_type": "command",
-                      "command": "kill @e[type=minecraft:armor_stand]"
-                    }
+                    "value": "kill @e[type=minecraft:armor_stand]"
                   },
                   {
                     "time": 0.2,
-                    "value": {
-                      "event_type": "command",
-                      "command": "fill ~-4 ~ ~-4 ~8 ~ ~8 minecraft:air replace minecraft:obsidian"
-                    }
+                    "value": "fill ~-4 ~ ~-4 ~8 ~ ~8 minecraft:air replace minecraft:obsidian"
                   },
                   {
                     "time": 0.4,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:iron_golem ~4 ~ ~2"
-                    }
+                    "value": "summon minecraft:iron_golem ~4 ~ ~2"
                   },
                   {
                     "time": 0.6,
-                    "value": {
-                      "event_type": "command",
-                      "command": "setblock ~6 ~ ~6 minecraft:obsidian"
-                    }
+                    "value": "setblock ~6 ~ ~6 minecraft:obsidian"
                   }
                 ]
               }

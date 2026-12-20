@@ -162,38 +162,23 @@
             "duration": 30,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "gamemode spectator"
-                    }
+                    "value": "gamemode spectator"
                   },
                   {
                     "time": 2.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:overworld run tp @s 0 100 0"
-                    }
+                    "value": "execute in minecraft:overworld run tp @s 0 100 0"
                   },
                   {
                     "time": 3.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [camera-center] crossdim: player overworld, camera script still running at end coords"
-                    }
+                    "value": "say [camera-center] crossdim: player overworld, camera script still running at end coords"
                   },
                   {
                     "time": 30.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [camera-center] crossdim: done"
-                    }
+                    "value": "say [camera-center] crossdim: done"
                   }
                 ]
               }

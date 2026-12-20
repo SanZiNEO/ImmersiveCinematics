@@ -165,45 +165,27 @@
             "duration": 60,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "time set midnight && gamerule doMobSpawning true && difficulty normal && kill @e[type=!player]"
-                    }
+                    "value": "time set midnight && gamerule doMobSpawning true && difficulty normal && kill @e[type=!player]"
                   },
                   {
                     "time": 5.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 高空：相机在玩家正上方 50 格，虚拟玩家 y 应等于相机 y"
-                    }
+                    "value": "say [相机中心] 高空：相机在玩家正上方 50 格，虚拟玩家 y 应等于相机 y"
                   },
                   {
                     "time": 20.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 20s：state 行 anchorY 应≈cam.y；地面刷怪点距相机约 50 格应通过 24 格下限"
-                    }
+                    "value": "say [相机中心] 20s：state 行 anchorY 应≈cam.y；地面刷怪点距相机约 50 格应通过 24 格下限"
                   },
                   {
                     "time": 40.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 40s：若 spawned 仍为 0，检查锚点 y 是否退回地表（旧 groundY）"
-                    }
+                    "value": "say [相机中心] 40s：若 spawned 仍为 0，检查锚点 y 是否退回地表（旧 groundY）"
                   },
                   {
                     "time": 60.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 结束：验收 anchorY==cam.y 且 spawned>0"
-                    }
+                    "value": "say [相机中心] 结束：验收 anchorY==cam.y 且 spawned>0"
                   }
                 ]
               }

@@ -162,38 +162,23 @@
             "duration": 60,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "gamerule doMobSpawning true && difficulty normal && execute at @s run fill ~-3 ~-1 ~-3 ~3 ~-1 ~3 minecraft:obsidian"
-                    }
+                    "value": "gamerule doMobSpawning true && difficulty normal && execute at @s run fill ~-3 ~-1 ~-3 ~3 ~-1 ~3 minecraft:obsidian"
                   },
                   {
                     "time": 5.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [camera-center] End spawn: far camera (0,90,-60) looking east at player"
-                    }
+                    "value": "say [camera-center] End spawn: far camera (0,90,-60) looking east at player"
                   },
                   {
                     "time": 30.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [camera-center] End spawn: expect gateHit/attempts/spawned > 0"
-                    }
+                    "value": "say [camera-center] End spawn: expect gateHit/attempts/spawned > 0"
                   },
                   {
                     "time": 60.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [camera-center] End spawn: done"
-                    }
+                    "value": "say [camera-center] End spawn: done"
                   }
                 ]
               }
