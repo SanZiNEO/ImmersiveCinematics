@@ -18,6 +18,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
+import org.lwjgl.opengl.GL14;
 
 import java.io.IOException;
 
@@ -146,7 +147,10 @@ public final class LaneCompositor {
         RenderSystem.disableDepthTest();                    // 贴在已画好的主画面上，不受深度影响
         RenderSystem.depthMask(false);
         RenderSystem.colorMask(true, true, true, false);    // 不写 alpha（与 blitToScreen 同）
+        // 1.21.1 起 ShaderInstance 不再应用 JSON 的 blend 字段：混合方程 / 因子在合成 pass 显式设置
+        // （与 ic_lane_blit.json 及 position_tex 兜底原口径一致：add + srcalpha / 1-srcalpha）。
         RenderSystem.enableBlend();
+        RenderSystem.blendEquation(GL14.GL_FUNC_ADD);
         RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA,
                 GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
         try {
