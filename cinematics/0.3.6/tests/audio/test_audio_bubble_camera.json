@@ -63,31 +63,19 @@
             "duration": 12,
             "id": "c1_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "fill ~299 ~-1 ~-1 ~301 ~2 ~1 minecraft:bubble_column"
-                    }
+                    "value": "fill ~299 ~-1 ~-1 ~301 ~2 ~1 minecraft:bubble_column"
                   },
                   {
                     "time": 0.01,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:squid ~300 ~ ~"
-                    }
+                    "value": "summon minecraft:squid ~300 ~ ~"
                   },
                   {
                     "time": 0.02,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:sheep ~ ~ ~"
-                    }
+                    "value": "summon minecraft:sheep ~ ~ ~"
                   }
                 ]
               }

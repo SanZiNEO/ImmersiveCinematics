@@ -92,17 +92,11 @@
             "duration": 8,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "effect give @p minecraft:nausea 6 1"
-                    }
+                    "value": "effect give @p minecraft:nausea 6 1"
                   }
                 ]
               }
