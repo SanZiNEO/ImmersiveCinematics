@@ -226,7 +226,7 @@ public final class DimensionViews {
         LightTexture lightTexture = null;
         try {
             // 独立 RenderBuffers：目标视图的区块 / 实体缓冲不得与主画面共用
-            RenderBuffers buffers = new RenderBuffers();
+            RenderBuffers buffers = new RenderBuffers(Runtime.getRuntime().availableProcessors());
             renderer = new LevelRenderer(mc, mc.getEntityRenderDispatcher(),
                     mc.getBlockEntityRenderDispatcher(), buffers);
             int viewDistance = mc.options.getEffectiveRenderDistance();

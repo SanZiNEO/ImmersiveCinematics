@@ -40,7 +40,7 @@ import java.util.UUID;
  *       无当前维度 lane 时回落玩家位置；目标维度 view 不参与）。</li>
  *   <li>半径内分桶互斥且完整：{@code r128 = visible + distOut + uncompiled + frustumOut}，每个实体恰好计入一个桶。</li>
  *   <li>{@code uncompiled} / {@code frustumOut} 只对原版渲染器成立：Sodium / Rubidium / Embeddium 改写渲染管线时
- *       {@code isChunkCompiled} 与 {@code cullingFrustum} 不代表其可见性；{@code distOut} 与渲染器无关。</li>
+ *       {@code isSectionCompiled} 与 {@code cullingFrustum} 不代表其可见性；{@code distOut} 与渲染器无关。</li>
  * </ul>
  * 门控：{@link Config#debugLogging} 关闭时不采样、不构造字符串、不打印；采样结果按 pass 保存，只在 tick 节拍输出。
  * 线程契约：仅客户端主线程（渲染与 tick 同线程）。
@@ -108,7 +108,7 @@ final class ClientEntityProbe {
     /**
      * 渲染 pass 采样入口（{@code LevelRenderer.renderLevel} RETURN）。
      *
-     * @param renderer 该 pass 使用的 {@code LevelRenderer}（{@code isChunkCompiled} 判定源）
+     * @param renderer 该 pass 使用的 {@code LevelRenderer}（{@code isSectionCompiled} 判定源）
      * @param frustum  该 pass 的剔除视锥（{@code cullingFrustum}）
      * @param camera   该 pass 的相机
      */
@@ -181,7 +181,7 @@ final class ClientEntityProbe {
             if (!entity.shouldRenderAtSqrDistance(d2)) {
                 sample.distOut++;
                 classification = "distOut";
-            } else if (!renderer.isChunkCompiled(entity.blockPosition())) {
+            } else if (!renderer.isSectionCompiled(entity.blockPosition())) {
                 sample.uncompiled++;
                 classification = "uncompiled";
             } else if (!isInFrustum(entity, frustum)) {

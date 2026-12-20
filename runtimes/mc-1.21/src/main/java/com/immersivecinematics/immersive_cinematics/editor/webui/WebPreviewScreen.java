@@ -234,7 +234,7 @@ public class WebPreviewScreen extends Screen {
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) { return true; }
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scroll) { return true; }
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) { return true; }
     @Override
     public boolean isPauseScreen() { return false; }
 
