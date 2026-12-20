@@ -54,7 +54,7 @@ api/ (纯 Java 契约)
 | Rule（规则） | `rules` / `rule_bindings` 定义的片段内响应规则（`if` / `until`），动作如 `camera_set`、`overlay_set`、`adjust_set`、`goto_clip`、`pause`、`resume`、`exit`、`play_sound`、`emit_command` |
 | Continuity / 判定 | 服务端连续采样与状态判定机制，供触发器、前置依赖等条件组合复用 |
 | `api` / `core` | 零 MC 依赖的纯 Java 契约层与核心层，可单独出 JAR；不得反向依赖 MC 或加载器 |
-| Runtime | `runtimes/<runtime>/`，按 MC/渲染代际隔离的共享适配层；当前启用 `mc-1.20.1`（1.20.1）与 `mc-1.21.1`（1.21.1） |
+| Runtime | `runtimes/<mc版本>/`，每个 MC 版本独立的适配层（按版本命名，不跨版本共用）；当前启用 `mc-1.20.1`（1.20.1）与 `mc-1.21.1`（1.21.1） |
 | Target | `targets/<loader>-<mc>/`，独立 Gradle 工程；由 `targets.json` 驱动并产出平台 JAR |
 | `BaseCameraProvider` 例外 | 源码位于 `api/` 但引用 MC 的 `CameraState`，从 `:api` 编译排除并由 target 编入平台产物；不得移位或改签名 |
 | AUI | 基于 ApricityUI 的游戏内编辑器载体；主模组只调度 `WEBUI` 与通过 `EditorCarrier` 注册的 `INGAME` 载体 |
@@ -78,7 +78,7 @@ api/ (纯 Java 契约)
 
 ## 扩展指引
 
-- **新增 MC 版本或加载器**：先读 `docs/multi-version-architecture.md`；在 `runtimes/` 增加对应渲染代际的 runtime（如需要），在 `targets/` 新建独立的 `<loader>-<mc>` Gradle 工程（含自身 Wrapper、settings/build、`sourceSets` 挂接共享源码），在 `targets.json` 登记条目并启用；不要修改共享层去迎合单个版本，也不要按 MC 版本开长期分支。
+- **新增 MC 版本或加载器**：先读 `docs/multi-version-architecture.md`；在 `runtimes/` 增加**该 MC 版本独立的** runtime 目录（按版本命名，不跨版本共用），在 `targets/` 新建独立的 `<loader>-<mc>` Gradle 工程（含自身 Wrapper、settings/build、`sourceSets` 挂接 `api`、`core` 与该版本 runtime），在 `targets.json` 登记条目并启用；不要修改其它版本的 runtime，也不要按 MC 版本开长期分支。
 - **改版本号或模组元信息**：只改根 `gradle.properties`。
 - **改脚本格式或触发器**：同步更新 `docs/SCRIPT_FORMAT.md` / `docs/TRIGGER_TYPES.md` 及受影响模块文档，并确保 `api`/`core`/runtime/target 全链路一致。
 - **查当前支持范围**：运行 `node scripts/build-target.mjs --list` 或查看 `targets.json`。

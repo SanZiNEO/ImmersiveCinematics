@@ -11,7 +11,7 @@
 ## 项目概览
 
 - ImmersiveCinematics 是 Minecraft 的过场动画模组：用 JSON 脚本驱动多机位镜头、宽银幕黑边、后期调色、图片/视频/文本覆盖层、空间音频、服务端命令与片段内规则。
-- 仓库采用单主干 `main` 的多版本、多加载器架构：按层划分为纯 Java 契约与核心、按 MC 时代隔离的共享运行时、以及各加载器与版本独立的 Gradle target。新增 MC 版本或加载器时新增对应的 runtime/target，不按 MC 版本开长期分支。
+- 仓库采用单主干 `main` 的多版本、多加载器架构：按层划分为纯 Java 契约与核心、每个 MC 版本独立的运行时目录（`runtimes/<mc版本>/`）、以及各加载器与版本独立的 Gradle target。新增 MC 版本或加载器时新增对应的 runtime/target，不按 MC 版本开长期分支，也不跨版本共用同一 runtime 目录。
 - 作者/维护者负责架构、脚本格式与行为契约；编码代理与贡献者在既有契约内实现、验证并同步文档。
 
 ## 架构约束（不可破坏）
@@ -19,9 +19,10 @@
 - 分层与依赖方向：`api/` → `core/` → `runtimes/<runtime>/` → `targets/<loader>-<mc>/`；上层不得反向依赖。
 - `api/` 与 `core/` 保持零 Minecraft/加载器依赖：禁止引入 Minecraft、Forge、Fabric、NeoForge、Mixin、Sponge、LWJGL、JOML 等依赖（新增加载器同理）。`core` 只依赖 `:api`、Gson、SLF4J。
 - `BaseCameraProvider.java` 的源码位于 `api/` 但引用 MC 类型，因此由 `api/build.gradle` 从 `:api` 编译中排除、由 target 编入平台产物；保持其路径、包名、类名与方法签名不变，不要挪进 `core/`。
-- 每个 target 是独立 Gradle 工程，通过 `sourceSets` 直接挂接共享源码（`../../api/src/main/java`、`../../core/src/main/java`、`../../runtimes/<runtime>/src/main/java` 及对应资源）；不要使用 `includeBuild`，不要把共享源码复制进 target。
+- 每个 target 是独立 Gradle 工程，通过 `sourceSets` 直接挂接共享源码（`../../api/src/main/java`、`../../core/src/main/java`、`../../runtimes/mc-<版本>/src/main/java` 及对应资源）；不要使用 `includeBuild`，不要把共享源码复制进 target。
 - 单一事实源：目标矩阵在 `targets.json`；版本号与模组元信息在根 `gradle.properties`；各 target 的 `gradle.properties` 只放该目标专属属性。
 - `api/editor/*` 是对独立编辑器项目的稳定公开契约；改动前评估兼容性。游戏内 AUI 载体由附属模组经 `EditorCarrier` 注册，主模组不内置游戏内编辑器界面。
+- 每个 MC 版本独立维护 `runtimes/mc-<版本>/`：一个版本的 API/渲染变更只改对应 runtime，不修改其它版本的 runtime；两个 target 还共享 `api/` 与 `core/`，因此公共脚本格式与核心契约必须跨版本一致。
 - 脚本格式严格：无格式版本号、无总时长字段；未知字段立即报错并一次返回全部问题；顶层只允许 `meta`、`timeline`、`clips`、`rules`、`rule_bindings`、`paths`。字段级约定以 `docs/SCRIPT_FORMAT.md` 为准。
 
 ## 工作方式

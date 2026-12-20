@@ -33,7 +33,7 @@
 
 把四个时代的代码强塞进单个根 Gradle 或预处理器分支同样不可行：JDK 8 / 17 / 21 / 25 与 ForgeGradle / RetroFuturaGradle / Fabric Loom / ModDevGradle 会互相冲突，跨三代渲染引擎的 `#if` 嵌套也会失去可读性。
 
-因此采用 **单主干 `main` + 纯 Java 核心层 + 按渲染代际隔离的运行时层 + 独立 Gradle `targets/`**。
+因此采用 **单主干 `main` + 纯 Java 核心层 + 每个 MC 版本独立的运行时层 + 独立 Gradle `targets/`**。
 
 ---
 
@@ -63,7 +63,7 @@ ImmersiveCinematics/                     # 单主干 main（不按 MC 版本开�
 │       ├── trigger/server/              #   PlaybackGrant / RuleCommandRateLimiter / continuity / fact
 │       └── util/                        #   Clock / ErrorLog / MathUtil / AudioConstants
 │
-├── runtimes/                            # 第 3 层：每个 MC 版本独立的适配层
+├── runtimes/                            # 第 3 层：每个 MC 版本一个独立适配层（不跨版本共用）
 │   ├── mc-1.20.1/                       #   MC 1.20.1 运行时（Java 17），目录结构同下
 │   └── mc-1.21.1/                       #   MC 1.21.1 运行时（Java 21）
 │       ├── src/main/java/com/immersivecinematics/immersive_cinematics/

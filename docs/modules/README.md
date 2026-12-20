@@ -1,6 +1,6 @@
 > **0.4.0 模块索引**
 >
-> 文档按四层结构组织：`api/` 契约、`core/` 纯 Java 核心、`runtimes/mc-1.20.1/` 运行时适配、`targets/{forge,fabric}-1.20.1/` 加载器工程。
+> 文档按四层结构组织：`api/` 契约、`core/` 纯 Java 核心、`runtimes/mc-1.20.1/` 运行时适配、`targets/{forge,fabric}-1.20.1/` 加载器工程。以下模块正文以 `1.20.1`（`runtimes/mc-1.20.1/`、`targets/{forge,fabric}-1.20.1/`）为源码基线；`1.21.1` 对应 `runtimes/mc-1.21.1/` 与 `targets/{fabric,neoforge}-1.21.1/`，目录结构相同，当前处于迁移阶段。
 >
 > 脚本字段以 [SCRIPT_FORMAT.md](../SCRIPT_FORMAT.md) 为准，触发类型见 [TRIGGER_TYPES.md](../TRIGGER_TYPES.md)。状态标记只表示条目在当前源码中的完成度，不代表游戏内验收结论。
 
