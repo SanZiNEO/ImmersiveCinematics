@@ -82,7 +82,7 @@ public final class VideoFrameTexture implements AutoCloseable {
             // DynamicTexture(NativeImage) 会自己完成纹理对象创建与一次初始上传（内容为全零），
             // 之后我们只用 glTexSubImage2D 覆盖内容，不再走 NativeImage 逐像素写入。
             DynamicTexture texture = new DynamicTexture(new NativeImage(width, height, true));
-            ResourceLocation location = new ResourceLocation(
+            ResourceLocation location = ResourceLocation.fromNamespaceAndPath(
                     "immersive_cinematics", base + "_" + i);
             textureManager.register(location, texture);
             textures[i] = texture;

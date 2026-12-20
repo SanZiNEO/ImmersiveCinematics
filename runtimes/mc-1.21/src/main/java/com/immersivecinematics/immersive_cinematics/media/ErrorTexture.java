@@ -39,7 +39,7 @@ public final class ErrorTexture {
 
     /** 注册名（固定，进程内唯一）。 */
     private static final ResourceLocation LOCATION =
-            new ResourceLocation("immersive_cinematics", "error_texture");
+            ResourceLocation.fromNamespaceAndPath("immersive_cinematics", "error_texture");
 
     private static final Object LOCK = new Object();
 

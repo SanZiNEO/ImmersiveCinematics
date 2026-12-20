@@ -1,7 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.media.audio;
 
-import com.mojang.blaze3d.audio.OggAudioStream;
 import net.minecraft.client.sounds.AudioStream;
+import net.minecraft.client.sounds.JOrbisAudioStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,10 +15,10 @@ import java.nio.file.Path;
 /**
  * 把已校验的 Vorbis 文件按需流式解码成 PCM，喂给原版 SoundEngine；不整段读入、不整段解成 PCM。
  *
- * <p>打开交给 Minecraft 原版 {@link OggAudioStream}（Vorbis 推流解码、单/双声道格式转换、native 句柄释放
+ * <p>打开交给 Minecraft 原版 {@link JOrbisAudioStream}（Vorbis 推流解码、单/双声道格式转换、native 句柄释放
  * 都由原版实现）。循环不使用原版 {@code LoopingAudioStream}：它对输入流 {@code mark(Integer.MAX_VALUE)}，
  * 第一次循环会把整段压缩文件留在 {@code BufferedInputStream} 中；这里在读到 EOF 时关闭当前解码器，
- * 再用同一路径重新打开 {@link OggAudioStream}，内存只保留当前推流缓冲。文件只在首次 {@link #getFormat()} /
+ * 再用同一路径重新打开 {@link JOrbisAudioStream}，内存只保留当前推流缓冲。文件只在首次 {@link #getFormat()} /
  * {@link #read(int)} 时打开：原版可能在 stream 尚未附加时就停止声道，此时没有本对象的句柄需要释放。</p>
  *
  * <p>{@link #read(int)} 与 {@link #close()} 由原版声音执行线程串行调用，方法本身也做了同步保护。</p>
@@ -110,7 +110,7 @@ public final class VorbisAudioStream implements AudioStream {
     }
 
     /**
-     * 到达 EOF 后关闭当前解码器，再用同一路径重新打开一个 {@link OggAudioStream}。
+     * 到达 EOF 后关闭当前解码器，再用同一路径重新打开一个 {@link JOrbisAudioStream}。
      *
      * <p>只重开一次并立即尝试读取：文件为空或没有可播放帧时返回空缓冲，交由原版结束声音，
      * 不会在单次 {@link #read(int)} 中反复重开。</p>
@@ -137,11 +137,11 @@ public final class VorbisAudioStream implements AudioStream {
         return data;
     }
 
-    /** 每次打开都独占一个新的文件流；成功时所有权交给 {@link OggAudioStream}，失败时在此关闭。 */
+    /** 每次打开都独占一个新的文件流；成功时所有权交给 {@link JOrbisAudioStream}，失败时在此关闭。 */
     private AudioStream openDelegate() throws IOException {
         InputStream input = Files.newInputStream(path);
         try {
-            OggAudioStream stream = new OggAudioStream(input);
+            JOrbisAudioStream stream = new JOrbisAudioStream(input);
             input = null; // 所有权已交给 stream
             return stream;
         } finally {

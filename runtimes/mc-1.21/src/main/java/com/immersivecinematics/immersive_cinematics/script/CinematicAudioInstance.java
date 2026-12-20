@@ -93,7 +93,7 @@ public class CinematicAudioInstance extends AbstractSoundInstance
      */
     public CinematicAudioInstance(String fileName, String sourceType, boolean loop, float pitch,
                                   SoundSource category) {
-        super(SoundEvent.createVariableRangeEvent(new ResourceLocation(
+        super(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(
                         "immersive_cinematics",
                         "audio_" + Integer.toHexString(Objects.hash(fileName, sourceType)))),
                 category, SoundInstance.createUnseededRandom());
@@ -108,7 +108,7 @@ public class CinematicAudioInstance extends AbstractSoundInstance
         ResourceLocation location = null;
         if (this.minecraftSource) {
             try {
-                location = new ResourceLocation(fileName);
+                location = ResourceLocation.parse(fileName);
             } catch (RuntimeException e) {
                 throw new RuntimeException("Minecraft 音频 id 无效: " + fileName, e);
             }
@@ -250,7 +250,7 @@ public class CinematicAudioInstance extends AbstractSoundInstance
         // 与基线一致：合成 Sound 声音，不经过 sounds.json / getSoundEvent 的 id→路径变换。
         // minecraft 源的实际资源路径由 getStream 直接交给 SoundBufferLibrary。
         WeighedSoundEvents events = new WeighedSoundEvents(getLocation(), null);
-        this.sound = new Sound(getLocation().toString(), ConstantFloat.of(1.0F), ConstantFloat.of(1.0F), 1,
+        this.sound = new Sound(getLocation(), ConstantFloat.of(1.0F), ConstantFloat.of(1.0F), 1,
                 Sound.Type.FILE, true, false, 16);
         events.addSound(this.sound);
         return events;

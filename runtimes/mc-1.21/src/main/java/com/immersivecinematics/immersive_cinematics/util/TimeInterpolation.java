@@ -10,8 +10,8 @@ import net.minecraft.world.phys.Vec3;
  * 统一时间插值入口 — tick(20Hz) 与渲染帧之间的帧间采样。
  *
  * 逻辑 tick 固定 20Hz，渲染帧为 60/120/… Hz；实体位置、朝向等状态只在 tick 更新，直接读取当前
- * tick 值会出现台阶感。渲染侧按 {@code partialTick}（= {@code Minecraft.getFrameTime()} =
- * {@code Timer.partialTick}）在上一 tick 快照与当前 tick 值之间采样即可平滑；只做帧间采样，
+ * tick 值会出现台阶感。渲染侧按 {@code partialTick}（= {@code DeltaTracker#getGameTimeDeltaPartialTick(false)}）
+ * 在上一 tick 快照与当前 tick 值之间采样即可平滑；只做帧间采样，
  * 不是状态过渡 / 缓动，不改变状态语义。
  *
  * 上一 tick 快照复用原版既有字段：{@code Entity.xo/yo/zo}（{@code setOldPosAndRot} 每 tick 写入）、
@@ -54,9 +54,9 @@ public final class TimeInterpolation {
 
     // ========== 实体采样：复用原版 prev/current 快照 ==========
 
-    /** 当前渲染 partialTick（= {@code Minecraft.getFrameTime()} = {@code Timer.partialTick}）。 */
+    /** 当前渲染 partialTick（= {@code DeltaTracker#getGameTimeDeltaPartialTick(false)}）。 */
     public static float partialTick() {
-        return Minecraft.getInstance().getFrameTime();
+        return Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
     }
 
     /** 实体渲染帧插值位置（{@code xo/yo/zo} → 当前坐标，按 partialTick 插值，消除 20Hz 步进卡顿）。 */

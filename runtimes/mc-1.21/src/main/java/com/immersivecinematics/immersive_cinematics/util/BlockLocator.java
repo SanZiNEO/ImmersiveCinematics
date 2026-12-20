@@ -32,7 +32,7 @@ public final class BlockLocator {
     public static BlockPos findNearest(ServerLevel level, String blockId, BlockPos center, int radius) {
         ResourceLocation id;
         try {
-            id = new ResourceLocation(blockId);
+            id = ResourceLocation.parse(blockId);
         } catch (Exception e) {
             org.slf4j.LoggerFactory.getLogger("ImmersiveCinematics/BlockLocator")
                     .warn("无效的方块 id '{}': {}", blockId, e.getMessage());

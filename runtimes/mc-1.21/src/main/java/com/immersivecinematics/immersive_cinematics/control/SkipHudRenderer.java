@@ -29,7 +29,7 @@ import java.util.List;
 public class SkipHudRenderer {
 
     private static final ResourceLocation SKIP_KEY_TEXTURE =
-            new ResourceLocation(ImmersiveCinematics.MOD_ID, "textures/gui/skip_key.png");
+            ResourceLocation.fromNamespaceAndPath(ImmersiveCinematics.MOD_ID, "textures/gui/skip_key.png");
 
     private static final int ICON_SIZE = 16;
     private static final int RING_RADIUS = 12;

@@ -37,7 +37,7 @@ public final class VideoAudioInstance extends AbstractTickableSoundInstance impl
      * @param startSeconds 起播位置（秒，负数按 0 处理）
      */
     public VideoAudioInstance(Path path, double startSeconds) {
-        super(SoundEvent.createVariableRangeEvent(new ResourceLocation(
+        super(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(
                         "immersive_cinematics",
                         "video_audio_" + Integer.toHexString(Objects.hash(path, startSeconds)))),
                 SoundSource.MASTER, SoundInstance.createUnseededRandom());
@@ -66,7 +66,7 @@ public final class VideoAudioInstance extends AbstractTickableSoundInstance impl
     @Override
     public WeighedSoundEvents resolve(SoundManager manager) {
         WeighedSoundEvents events = new WeighedSoundEvents(getLocation(), null);
-        this.sound = new Sound(getLocation().toString(), ConstantFloat.of(1.0F), ConstantFloat.of(1.0F), 1,
+        this.sound = new Sound(getLocation(), ConstantFloat.of(1.0F), ConstantFloat.of(1.0F), 1,
                 Sound.Type.FILE, true, false, 16);
         events.addSound(this.sound);
         return events;

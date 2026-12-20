@@ -42,7 +42,7 @@ public final class StructureLocator {
     @Nullable
     public static Vec3 locateCenter(ServerLevel level, String structureId, BlockPos center, int radius) {
         try {
-            ResourceLocation id = new ResourceLocation(structureId);
+            ResourceLocation id = ResourceLocation.parse(structureId);
             Structure structure = level.registryAccess()
                     .registryOrThrow(Registries.STRUCTURE).get(id);
             if (structure == null) return null;
