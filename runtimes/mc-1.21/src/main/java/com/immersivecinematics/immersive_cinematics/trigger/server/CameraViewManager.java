@@ -20,6 +20,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.ProtocolInfo;
+import net.minecraft.network.protocol.BundlePacket;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketType;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -798,6 +799,14 @@ public final class CameraViewManager {
 
     /** 同 {@link #sendEnvelope(ViewState, Packet)}，但由调用方给定玩家 / 视图标签 / 目标维度（实体流共用）。 */
     private void sendEnvelope(ServerPlayer player, String viewId, ResourceLocation dimension, Packet<?> packet) {
+        // 1.21.1 的 ServerEntity.sendChanges 会把部分实体包（如弹射物运动 + 加速）打包成 bundle 广播；
+        // bundle 本身不在协议包表中（协议表只登记 bundle 分隔符），展开成子包逐个镜像。
+        if (packet instanceof BundlePacket<?> bundle) {
+            for (Packet<?> subPacket : bundle.subPackets()) {
+                sendEnvelope(player, viewId, dimension, subPacket);
+            }
+            return;
+        }
         if (player == null || player.isRemoved() || player.hasDisconnected()) {
             return;
         }

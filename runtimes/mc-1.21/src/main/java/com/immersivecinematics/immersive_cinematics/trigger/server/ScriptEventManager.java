@@ -596,11 +596,11 @@ public class ScriptEventManager {
         String[] parts = command.split("\\s*&&\\s*");
         for (String part : parts) {
             if (part.trim().isEmpty()) continue;
-            // 1.21.1 起 performPrefixedCommand 无返回值：通过回调记录结果（成功且返回值 > 0 才算成功；
-            // 解析失败 / 未知命令不会触发回调，同样按失败处理）
+            // 1.21.1 起 performPrefixedCommand 无返回值：通过回调记录结果（成功且返回值非 0 才算成功，
+            // 与原 performPrefixedCommand 返回 0 判失败一致；解析失败 / 未知命令不会触发回调，同样按失败处理）
             boolean[] succeeded = {false};
             CommandSourceStack source = new EventCommandSource(player, (success, result) -> {
-                if (success && result > 0) {
+                if (success && result != 0) {
                     succeeded[0] = true;
                 }
             });
