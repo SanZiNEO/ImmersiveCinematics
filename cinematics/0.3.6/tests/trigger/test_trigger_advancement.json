@@ -92,17 +92,11 @@
             "duration": 6,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [下一步] 前往平原生物群系 minecraft:plains，触发 test_trigger_biome"
-                    }
+                    "value": "say [下一步] 前往平原生物群系 minecraft:plains，触发 test_trigger_biome"
                   }
                 ]
               }

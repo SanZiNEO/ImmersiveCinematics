@@ -92,17 +92,11 @@
             "duration": 6,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "give @p minecraft:stone 1 && say [下一步] 丢出任意物品，触发 test_trigger_item_drop"
-                    }
+                    "value": "give @p minecraft:stone 1 && say [下一步] 丢出任意物品，触发 test_trigger_item_drop"
                   }
                 ]
               }

@@ -92,17 +92,11 @@
             "duration": 6,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "give @p minecraft:bread 1 && say [下一步] 开始吃面包后中途松开，触发 test_trigger_item_use_interrupt"
-                    }
+                    "value": "give @p minecraft:bread 1 && say [下一步] 开始吃面包后中途松开，触发 test_trigger_item_use_interrupt"
                   }
                 ]
               }

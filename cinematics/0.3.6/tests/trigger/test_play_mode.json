@@ -138,17 +138,11 @@
             "duration": 9,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [播放关系] play_mode 三态：exclusive 排队 / parallel 并行（缺省）/ interruptible 可打断；本脚本 = exclusive"
-                    }
+                    "value": "say [播放关系] play_mode 三态：exclusive 排队 / parallel 并行（缺省）/ interruptible 可打断；本脚本 = exclusive"
                   }
                 ]
               }

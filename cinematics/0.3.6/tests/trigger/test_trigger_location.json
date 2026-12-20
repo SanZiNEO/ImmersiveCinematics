@@ -101,17 +101,11 @@
             "duration": 6,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:sheep ~ ~ ~ && say [下一步] 观察羊，触发 test_trigger_observation"
-                    }
+                    "value": "summon minecraft:sheep ~ ~ ~ && say [下一步] 观察羊，触发 test_trigger_observation"
                   }
                 ]
               }
