@@ -9,7 +9,7 @@
 |---|---|
 | `api/` | 第 1 层：零 MC 依赖的纯 Java 契约（`api/`、`api/editor/`、`control/`、`spi/`），可单独产出 JAR |
 | `core/` | 第 2 层：零 MC 依赖的纯 Java 核心逻辑（相机过渡、数学与路径/样条、脚本模型与 Schema 校验、触发事实与连续性、覆盖层几何等），只依赖 `:api`、Gson、SLF4J |
-| `runtimes/mc-1.20-1.21/`、`runtimes/mc-1.21/` | 第 3 层：当前启用的运行时，分别为 `mc-1.20-1.21`（MC 1.20.1）与 `mc-1.21`（MC 1.21.1），各自按 MC 版本维护相机调度与账本、渲染合成与后期、Mixin、触发器引擎与网络、命令与事件、媒体与 FFmpeg、编辑器 WebUI/预览服务、配置界面 |
+| `runtimes/mc-1.20.1/`、`runtimes/mc-1.21.1/` | 第 3 层：当前启用的运行时，分别为 `mc-1.20.1`（MC 1.20.1）与 `mc-1.21.1`（MC 1.21.1），各自按 MC 版本维护相机调度与账本、渲染合成与后期、Mixin、触发器引擎与网络、命令与事件、媒体与 FFmpeg、编辑器 WebUI/预览服务、配置界面 |
 | `targets/forge-1.20.1/`、`targets/fabric-1.20.1/`、`targets/fabric-1.21.1/`、`targets/neoforge-1.21.1/` | 第 4 层：当前启用的加载器目标，各自是独立 Gradle 工程（入口、网络、配置、HUD 适配、Mixin 配置），通过 `sourceSets` 挂接 `api`、`core` 与其对应 runtime 源码 |
 | `targets.json` | 目标矩阵唯一清单（loader、MC 版本、JDK、runtime、enabled、目录、task 等）；新增版本/加载器时在这里登记 |
 | `scripts/build-target.mjs` | 统一构建调度入口：按 `targets.json` 构建 `:api` / `:core` 与各 target，把主 JAR 收集到 `dist/` |
@@ -54,7 +54,7 @@ api/ (纯 Java 契约)
 | Rule（规则） | `rules` / `rule_bindings` 定义的片段内响应规则（`if` / `until`），动作如 `camera_set`、`overlay_set`、`adjust_set`、`goto_clip`、`pause`、`resume`、`exit`、`play_sound`、`emit_command` |
 | Continuity / 判定 | 服务端连续采样与状态判定机制，供触发器、前置依赖等条件组合复用 |
 | `api` / `core` | 零 MC 依赖的纯 Java 契约层与核心层，可单独出 JAR；不得反向依赖 MC 或加载器 |
-| Runtime | `runtimes/<runtime>/`，按 MC/渲染代际隔离的共享适配层；当前启用 `mc-1.20-1.21`（1.20.1）与 `mc-1.21`（1.21.1） |
+| Runtime | `runtimes/<runtime>/`，按 MC/渲染代际隔离的共享适配层；当前启用 `mc-1.20.1`（1.20.1）与 `mc-1.21.1`（1.21.1） |
 | Target | `targets/<loader>-<mc>/`，独立 Gradle 工程；由 `targets.json` 驱动并产出平台 JAR |
 | `BaseCameraProvider` 例外 | 源码位于 `api/` 但引用 MC 的 `CameraState`，从 `:api` 编译排除并由 target 编入平台产物；不得移位或改签名 |
 | AUI | 基于 ApricityUI 的游戏内编辑器载体；主模组只调度 `WEBUI` 与通过 `EditorCarrier` 注册的 `INGAME` 载体 |

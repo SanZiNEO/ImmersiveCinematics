@@ -310,7 +310,7 @@ The `api/` module ships zero-Minecraft Java 17 contracts backed by four extensio
 
 | Area | Status and notes |
 |---|---|
-| Forge & Fabric | Built from shared `api/`, `core/`, and `runtimes/mc-1.20-1.21/` layers; playback behavior and `screen_layers` match across both loaders. |
+| Forge & Fabric | Built from shared `api/`, `core/`, and `runtimes/mc-1.20.1/` layers; playback behavior and `screen_layers` match across both loaders. |
 | Sodium / Rubidium / Embeddium | Single-, multi-camera, and cross-dimension sequences are all rendered through the optimization mod's own pipeline; cross-dimension camera lanes are only skipped under **Fabulous** graphics. |
 | Iris / Oculus shaders | Per-lane shader state and temporal histories are isolated, and switching shader packs does not require restarting the game. |
 | Single-player pause | Playback clocks pause automatically when the game pauses and resume seamlessly. |
@@ -322,10 +322,13 @@ ImmersiveCinematics/
 ├── api/                     Pure Java 17 zero-MC contracts (SPI, playback, and editor interfaces)
 ├── core/                    Pure Java 17 zero-MC logic (math, transitions, script models, schemas, continuity)
 ├── runtimes/
-│   └── mc-1.20-1.21/        Shared MC 1.20–1.21 runtime (camera, rendering, Mixins, triggers, media, preview server)
+│   ├── mc-1.20.1/           MC 1.20.1 runtime (camera, rendering, Mixins, triggers, media, preview server)
+│   └── mc-1.21.1/           MC 1.21.1 runtime (camera, rendering, Mixins, triggers, media, preview server)
 ├── targets/
 │   ├── forge-1.20.1/        Standalone Forge 1.20.1 Gradle project (entrypoint, network, config, HUD adapter)
-│   └── fabric-1.20.1/       Standalone Fabric 1.20.1 Gradle project (entrypoint, network, config, HUD adapter)
+│   ├── fabric-1.20.1/       Standalone Fabric 1.20.1 Gradle project (entrypoint, network, config, HUD adapter)
+│   ├── neoforge-1.21.1/     Standalone NeoForge 1.21.1 Gradle project (entrypoint, network, config, HUD adapter)
+│   └── fabric-1.21.1/       Standalone Fabric 1.21.1 Gradle project (entrypoint, network, config, HUD adapter)
 ├── targets.json             Target build matrix (loader, Minecraft version, JDK, enabled status)
 ├── scripts/                 Unified build dispatcher (build-target.mjs collects primary jars into dist/)
 ├── docs/                    Script manual, trigger reference, AI guide, LUT workflow, architecture, and module docs

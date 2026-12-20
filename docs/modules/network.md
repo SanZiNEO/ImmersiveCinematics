@@ -5,7 +5,7 @@
 # network（网络层）
 
 对应路径：
-- 包与收发：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/trigger/network/`
+- 包与收发：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/trigger/network/`
 - 指纹：`core/src/main/java/com/immersivecinematics/immersive_cinematics/trigger/network/ScriptFingerprint.java`
 
 功能树：

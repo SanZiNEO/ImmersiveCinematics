@@ -6,8 +6,8 @@
 
 对应路径：
 - 纯逻辑：`core/src/main/java/com/immersivecinematics/immersive_cinematics/camera/`（`transition/`、`cover/`）
-- 运行时：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/camera/`（`source/`、`rule/`、`cover/`、`handoff/`）
-- 画面 lane：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/client/lane/`
+- 运行时：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/camera/`（`source/`、`rule/`、`cover/`、`handoff/`）
+- 画面 lane：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/client/lane/`
 
 功能树：
 

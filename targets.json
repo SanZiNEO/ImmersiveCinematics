@@ -5,7 +5,7 @@
       "loader": "forge",
       "mc": "1.20.1",
       "jdk": 17,
-      "runtime": "mc-1.20-1.21",
+      "runtime": "mc-1.20.1",
       "auiEditor": true,
       "dir": "targets/forge-1.20.1",
       "task": "build"
@@ -15,7 +15,7 @@
       "loader": "fabric",
       "mc": "1.20.1",
       "jdk": 17,
-      "runtime": "mc-1.20-1.21",
+      "runtime": "mc-1.20.1",
       "auiEditor": true,
       "dir": "targets/fabric-1.20.1",
       "task": "build"
@@ -35,7 +35,7 @@
       "loader": "neoforge",
       "mc": "1.21.1",
       "jdk": 21,
-      "runtime": "mc-1.21",
+      "runtime": "mc-1.21.1",
       "auiEditor": true,
       "dir": "targets/neoforge-1.21.1",
       "task": "build"
@@ -45,7 +45,7 @@
       "loader": "fabric",
       "mc": "1.21.1",
       "jdk": 21,
-      "runtime": "mc-1.21",
+      "runtime": "mc-1.21.1",
       "auiEditor": true,
       "dir": "targets/fabric-1.21.1",
       "task": "build"

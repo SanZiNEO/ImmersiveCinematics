@@ -310,7 +310,7 @@ cd targets/fabric-1.20.1
 
 | 维度 | 支持情况 |
 |---|---|
-| Forge 与 Fabric | 共用同一套 `api/`、`core/` 与 `runtimes/mc-1.20-1.21/`，播放行为与 `screen_layers` 在两端一致。 |
+| Forge 与 Fabric | 共用同一套 `api/`、`core/` 与 `runtimes/mc-1.20.1/`，播放行为与 `screen_layers` 在两端一致。 |
 | Sodium / Rubidium / Embeddium | 单机位、多机位与跨维度演出均由优化模组自身的渲染管线处理；仅 **极佳（Fabulous）** 画质下会跳过跨维度相机 lane。 |
 | Iris / Oculus 光影 | 每路相机的光影状态与时域历史独立隔离，游戏内切换光影包后无需重启客户端。 |
 | 单人暂停 | 游戏暂停时演出时钟自动冻结，恢复后从原位继续播放。 |
@@ -322,10 +322,13 @@ ImmersiveCinematics/
 ├── api/                     纯 Java 17 零 MC 依赖对外契约（SPI、播放与编辑器接口）
 ├── core/                    纯 Java 17 零 MC 依赖核心逻辑（数学、过渡、脚本模型、Schema、触发连续性）
 ├── runtimes/
-│   └── mc-1.20-1.21/        MC 1.20–1.21 共享运行时（相机、渲染、Mixin、触发器、媒体、本地预览服务）
+│   ├── mc-1.20.1/           MC 1.20.1 运行时（相机、渲染、Mixin、触发器、媒体、本地预览服务）
+│   └── mc-1.21.1/           MC 1.21.1 运行时（相机、渲染、Mixin、触发器、媒体、本地预览服务）
 ├── targets/
 │   ├── forge-1.20.1/        独立 Forge 1.20.1 Gradle 工程（加载器入口、网络、配置与 HUD 适配）
-│   └── fabric-1.20.1/       独立 Fabric 1.20.1 Gradle 工程（加载器入口、网络、配置与 HUD 适配）
+│   ├── fabric-1.20.1/       独立 Fabric 1.20.1 Gradle 工程（加载器入口、网络、配置与 HUD 适配）
+│   ├── neoforge-1.21.1/     独立 NeoForge 1.21.1 Gradle 工程（加载器入口、网络、配置与 HUD 适配）
+│   └── fabric-1.21.1/       独立 Fabric 1.21.1 Gradle 工程（加载器入口、网络、配置与 HUD 适配）
 ├── targets.json             统一构建目标矩阵清单（加载器、MC 版本、JDK 与启用状态）
 ├── scripts/                 统一构建调度器（build-target.mjs，按矩阵编译并收集主 JAR 至 dist/）
 ├── docs/                    脚本手册、触发器参考、AI 编写指南、LUT 工作流、架构与模块文档

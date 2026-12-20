@@ -35,12 +35,12 @@ sourceSets {
         java {
             srcDir '../../api/src/main/java'
             srcDir '../../core/src/main/java'
-            srcDir '../../runtimes/mc-1.20-1.21/src/main/java'
+            srcDir '../../runtimes/mc-1.20.1/src/main/java'
         }
         resources {
             // 数据生成产物优先于共享 runtime 资源，保持迁移前的覆盖顺序。
             srcDir 'src/generated/resources'
-            srcDir '../../runtimes/mc-1.20-1.21/src/main/resources'
+            srcDir '../../runtimes/mc-1.20.1/src/main/resources'
         }
     }
 }

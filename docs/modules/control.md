@@ -6,7 +6,7 @@
 
 对应路径：
 - 纯枚举：`core/src/main/java/com/immersivecinematics/immersive_cinematics/control/`（`ExitReason`、`InputTarget`）
-- 运行时：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/control/`（`CinematicController`、`InputRouter`、`FlightModeManager`、`CinematicKeyBindings`、`SkipHudRenderer`）
+- 运行时：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/control/`（`CinematicController`、`InputRouter`、`FlightModeManager`、`CinematicKeyBindings`、`SkipHudRenderer`）
 
 ## 运行时行为并集
 

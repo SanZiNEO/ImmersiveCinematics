@@ -1,6 +1,7 @@
 # ImmersiveCinematics 单主干多版本架构（0.4.0）
 
-> 状态：阶段 1 已在 `0.4.0` 完成——四层结构落地，`1.20.1` 的 Forge / Fabric 由独立 target 产出现行 JAR。
+> 状态：阶段 1 已在 `0.4.0` 完成——四层结构落地，`1.20.1` 的 Forge / Fabric 由独立 target 产出现行 JAR；`1.21.1` 的 NeoForge / Fabric 目标已建立并接入独立运行时 `runtimes/mc-1.21.1`（待实机验收）。
+> 每个 MC 版本使用独立的 `runtimes/<mc版本>/` 目录，不跨版本共用运行时。
 > 当前 `:api` 与 `:core` 使用 Java 17；Java 8 降级留到实际启动 `1.12.2` 适配时执行。
 > 编辑器侧单主干架构见 `ImmersiveCinematicsEditor` 仓库的 `docs/monorepo-architecture.md`。
 
@@ -62,8 +63,9 @@ ImmersiveCinematics/                     # 单主干 main（不按 MC 版本开�
 │       ├── trigger/server/              #   PlaybackGrant / RuleCommandRateLimiter / continuity / fact
 │       └── util/                        #   Clock / ErrorLog / MathUtil / AudioConstants
 │
-├── runtimes/                            # 第 3 层：按渲染/MC 时代隔离的共享适配层
-│   └── mc-1.20-1.21/                    #   当前唯一启用的运行时（MC 1.20–1.21，Java 17）
+├── runtimes/                            # 第 3 层：每个 MC 版本独立的适配层
+│   ├── mc-1.20.1/                       #   MC 1.20.1 运行时（Java 17）
+│   └── mc-1.21.1/                       #   MC 1.21.1 运行时（Java 21）
 │       ├── src/main/java/com/immersivecinematics/immersive_cinematics/
 │       │   ├── api/                     #   PlaybackApi、ImmersiveCinematicsApi 等 MC 侧门面
 │       │   ├── camera/                  #   CameraManager / PlaybackLedger / 运行时相机调度
@@ -77,8 +79,10 @@ ImmersiveCinematics/                     # 单主干 main（不按 MC 版本开�
 │       └── src/main/resources/          #   mixins 声明、assets、accesswidener
 │
 ├── targets/                             # 第 4 层：每个可发布目标独立 Gradle 工程
-│   ├── forge-1.20.1/                    #   JDK 17 + ForgeGradle，挂接 api + core + mc-1.20-1.21
-│   └── fabric-1.20.1/                   #   JDK 17 + Fabric Loom，挂接同一组源码
+│   ├── forge-1.20.1/                    #   JDK 17 + ForgeGradle，挂接 api + core + mc-1.20.1
+│   ├── fabric-1.20.1/                   #   JDK 17 + Fabric Loom，挂接 api + core + mc-1.20.1
+│   ├── neoforge-1.21.1/                 #   JDK 21 + ModDevGradle，挂接 api + core + mc-1.21.1
+│   └── fabric-1.21.1/                   #   JDK 21 + Fabric Loom，挂接 api + core + mc-1.21.1
 │
 ├── targets.json                         # 唯一版本矩阵清单（loader / mc / jdk / runtime / dir）
 ├── scripts/build-target.mjs             # 统一构建调度入口
@@ -86,7 +90,7 @@ ImmersiveCinematics/                     # 单主干 main（不按 MC 版本开�
 └── settings.gradle                      # 根构建只 include :api 与 :core
 ```
 
-未启用的 target（`forge-1.12.2`、`neoforge-1.21.1`、`fabric-1.21.1`、`neoforge-26.x`、`fabric-26.x`）只在 `targets.json` 中保留矩阵条目，目录与构建在启动对应版本适配时再建立。
+未启用的 target（`forge-1.12.2`、`neoforge-26.x`、`fabric-26.x`）只在 `targets.json` 中保留矩阵条目，目录与构建在启动对应版本适配时再建立。
 
 ---
 
@@ -99,13 +103,13 @@ ImmersiveCinematics/                     # 单主干 main（不按 MC 版本开�
    - Java 8 降级不属于 `0.4.0`：`record`、`switch ->` 等 17 语法仍在使用，等实际启动 `1.12.2` 适配时再统一改写并把 `options.release` 降到 8。
 
 2. **每个 target 是独立 Gradle 工程**：
-   - `targets/forge-1.20.1/` 与 `targets/fabric-1.20.1/` 各自带 `settings.gradle`、`build.gradle`、`gradle.properties` 与 Wrapper。
-   - 共享源码不用 `includeBuild`，而是在 `sourceSets.main.java` 直接挂接 `../../api/src/main/java`、`../../core/src/main/java`、`../../runtimes/mc-1.20-1.21/src/main/java`；资源挂接 `../../runtimes/mc-1.20-1.21/src/main/resources`（Forge 另加 `src/generated/resources`）。
+   - 每个启用的 target（`forge-1.20.1`、`fabric-1.20.1`、`neoforge-1.21.1`、`fabric-1.21.1`）各自带 `settings.gradle`、`build.gradle`、`gradle.properties` 与 Wrapper。
+   - 共享源码不用 `includeBuild`，而是在 `sourceSets.main.java` 直接挂接 `../../api/src/main/java`、`../../core/src/main/java` 及对应版本的 `../../runtimes/mc-<版本>/src/main/java`；资源挂接对应 runtime 的 `src/main/resources`（Forge 另加 `src/generated/resources`）。
    - 不同 JDK 与加载器插件因此物理隔离；`api/`、`core/` 仍可在根构建单独出 jar 与发布。
 
 3. **`targets.json` 驱动本地构建**：
    - 每个条目包含 `enabled` / `loader` / `mc` / `jdk` / `runtime` / `auiEditor` / `dir` / `task`。
-   - `node scripts/build-target.mjs all` 依次构建 `:api`、`:core`、`forge-1.20.1`、`fabric-1.20.1`，把四个主 JAR 复制到 `dist/`。
+   - `node scripts/build-target.mjs all` 依次构建 `:api`、`:core` 以及各启用 target（当前含 `forge-1.20.1`、`fabric-1.20.1`、`neoforge-1.21.1`、`fabric-1.21.1`），把主 JAR 复制到 `dist/`。
    - 单目标可用 `node scripts/build-target.mjs forge-1.20.1`；`--list` 打印矩阵，`core` 只构建 `:api` 与 `:core`。
    - 调度器按 `targets.json` 的 `jdk` 查找对应 JDK（`JAVA_HOME_<jdk>`、`JAVA_HOME`、常见安装目录与 `PATH`），并以该 JDK 的 `JAVA_HOME` 运行对应 Wrapper。
 
@@ -123,7 +127,7 @@ ImmersiveCinematics/                     # 单主干 main（不按 MC 版本开�
 ## 五、演进路线
 
 - **阶段 0（`0.3.5` 及之前）**：新写的 `script`、`api`、`spi`、`editor` 与纯数学逻辑主动守住“零 `net.minecraft.*` 依赖”红线。
-- **阶段 1（`0.4.0`，已完成）**：把零 MC 依赖的核心抽成 `api/` + `core/`；现有 `1.20.1` Forge / Fabric 接入 `runtimes/mc-1.20-1.21` + `targets/{forge,fabric}-1.20.1`；`targets.json` 与 `scripts/build-target.mjs` 成为统一构建入口。`1.20.1` 行为保持等价。
-- **阶段 2（路线图预留，未实现）**：基于 `mc-1.20-1.21` 扩展 `neoforge-1.21.1` 与 `fabric-1.21.1`；随后建立 `runtimes/mc-26` 与 `targets/{neoforge,fabric}-26.x`。
+- **阶段 1（`0.4.0`，已完成）**：把零 MC 依赖的核心抽成 `api/` + `core/`；现有 `1.20.1` Forge / Fabric 接入 `runtimes/mc-1.20.1` + `targets/{forge,fabric}-1.20.1`；`targets.json` 与 `scripts/build-target.mjs` 成为统一构建入口。`1.20.1` 行为保持等价。
+- **阶段 2（进行中）**：已建立 `runtimes/mc-1.21.1` 与 `targets/{neoforge,fabric}-1.21.1`；后续建立 `runtimes/mc-26` 与 `targets/{neoforge,fabric}-26.x`。
 - **阶段 3（路线图预留，未实现）**：建立 `runtimes/mc-1.12` 与 `targets/forge-1.12.2`；先把 `api/` / `core/` 降级到 Java 8，再复用独立桌面版 WebUI。
 - **CI（路线图预留，未实现）**：当前仓库没有 `.github/workflows/`；矩阵构建目前由 `scripts/build-target.mjs` 在本地驱动。

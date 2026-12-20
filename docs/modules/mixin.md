@@ -5,7 +5,7 @@
 # mixin（注入层）
 
 对应路径：
-- 共享注入：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/mixin/`（声明于 `runtimes/mc-1.20-1.21/src/main/resources/immersive_cinematics.mixins.json`）
+- 共享注入：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/mixin/`（声明于 `runtimes/mc-1.20.1/src/main/resources/immersive_cinematics.mixins.json`）
 - 加载器注入：`targets/forge-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/forge/mixin/`、`targets/fabric-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/fabric/mixin/`
 
 功能树：

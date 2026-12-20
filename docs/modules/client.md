@@ -4,7 +4,7 @@
 
 # client（客户端）
 
-对应路径：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/client/`
+对应路径：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/client/`
 
 功能树：
 

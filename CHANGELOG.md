@@ -9,7 +9,7 @@
 
 ### 新增
 - **客户端本地起播与生命周期观察 API**：`PlaybackApi` 新增 `playJson(scriptJson, instanceId)`、`registerScriptProvider(ClientScriptProvider)` 与 `registerObserver(PlaybackObserver)`，供第三方模组与编辑器在不依赖服务端下发缓存的前提下按本地 JSON 起播，并按来源区分监听游戏播放与编辑器预览生命周期。
-- **单主干四层架构与独立构建入口**：主模组拆分为零 MC 依赖的 `api/` 与 `core/`、共享运行时 `runtimes/mc-1.20-1.21/`，以及独立的 `targets/forge-1.20.1/` 与 `targets/fabric-1.20.1/` Gradle 工程，由根部 `targets.json` 与 `scripts/build-target.mjs` 统一调度构建。
+- **单主干四层架构与独立构建入口**：主模组拆分为零 MC 依赖的 `api/` 与 `core/`、共享运行时 `runtimes/mc-1.20.1/`，以及独立的 `targets/forge-1.20.1/` 与 `targets/fabric-1.20.1/` Gradle 工程，由根部 `targets.json` 与 `scripts/build-target.mjs` 统一调度构建。
 - **编辑器预览编码流**：**F6** 预览从原始 RGBA 直发改为 H.264 编码帧 + PTS，按 WebSocket 会话独立编码、有界发送队列与丢帧计数；支持「原始 / 720p / 1080p」三档分辨率与 60/30fps，暂停停止编码、恢复从关键帧续播。无 ffmpeg 时自动回退原始 RGBA（原始档封顶 1280×720），画面仍可用。前端按 PTS 抖动缓冲播放，新增 `editor.previewConfig` 与 `preview.stats` 消息。
 - **AUDIO 轨支持常见音频格式**：`path` 除 `.ogg` / `.wav` 外，新增 `.mp3` / `.aac` / `.flac` / `.m4a` / `.opus` / `.wma` / `.oga` / `.ogx` 外部解码（ffmpeg 整段转 PCM，异步加载、静音等待）；播放时间仍跟随片段局部时间，暂停 / seek / 循环语义不变。
 - **ffmpeg 固定安装位置**：外部 ffmpeg / ffprobe 只从 `<游戏目录>/ffmpeg/ffmpeg.exe`、`<游戏目录>/ffmpeg/ffprobe.exe` 读取（不读 PATH、不做配置项）。安装 ffmpeg 由整合包 / 地图 / 服务器负责；缺失时视频与外部音频不解析，核心脚本播放不受影响。
