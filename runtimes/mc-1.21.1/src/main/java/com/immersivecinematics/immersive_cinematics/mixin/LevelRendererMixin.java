@@ -6,6 +6,7 @@ import com.immersivecinematics.immersive_cinematics.client.lane.ViewScope;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
@@ -74,10 +75,10 @@ public class LevelRendererMixin {
      * 只采样玩家相机（非 lane pass）与 lane pass，嵌套 pass 由探针自行跳过。debugLogging 关闭时探针立即返回。
      */
     @Inject(method = "renderLevel", at = @At("RETURN"))
-    private void immersivecinematics_probeReturn(PoseStack poseStack, float partialTick, long nanoTime,
-                                                 boolean renderBlockOutline, Camera camera,
-                                                 GameRenderer gameRenderer, LightTexture lightTexture,
-                                                 Matrix4f projectionMatrix, CallbackInfo ci) {
+    private void immersivecinematics_probeReturn(DeltaTracker deltaTracker, boolean renderBlockOutline,
+                                                 Camera camera, GameRenderer gameRenderer,
+                                                 LightTexture lightTexture, Matrix4f projectionMatrix,
+                                                 Matrix4f modelViewMatrix, CallbackInfo ci) {
         CameraManager.INSTANCE.onRenderPass((LevelRenderer) (Object) this, this.cullingFrustum, camera);
     }
 
@@ -91,11 +92,11 @@ public class LevelRendererMixin {
      */
     @Inject(method = "renderLevel", at = @At(value = "INVOKE",
             target = "Lcom/mojang/blaze3d/systems/RenderSystem;clear(IZ)V",
-            shift = At.Shift.BEFORE))
-    private void immersivecinematics_laneClearAlpha(PoseStack poseStack, float partialTick, long nanoTime,
-                                                    boolean renderBlockOutline, Camera camera,
-                                                    GameRenderer gameRenderer, LightTexture lightTexture,
-                                                    Matrix4f projectionMatrix, CallbackInfo ci) {
+            remap = false, shift = At.Shift.BEFORE))
+    private void immersivecinematics_laneClearAlpha(DeltaTracker deltaTracker, boolean renderBlockOutline,
+                                                    Camera camera, GameRenderer gameRenderer,
+                                                    LightTexture lightTexture, Matrix4f projectionMatrix,
+                                                    Matrix4f modelViewMatrix, CallbackInfo ci) {
         if (LaneRenderer.isRenderingLane()) {
             float[] fog = RenderSystem.getShaderFogColor();
             RenderSystem.clearColor(fog[0], fog[1], fog[2], 1.0F);
@@ -106,7 +107,7 @@ public class LevelRendererMixin {
     // 非 lane pass 恒放行（主画面不受影响）。
 
     @Inject(method = "renderSky", at = @At("HEAD"), cancellable = true)
-    private void immersivecinematics_laneSkySwitch(PoseStack poseStack, Matrix4f matrix4f, float partialTick,
+    private void immersivecinematics_laneSkySwitch(Matrix4f matrix4f, Matrix4f matrix4f2, float partialTick,
                                                    Camera camera, boolean bl, Runnable runnable, CallbackInfo ci) {
         if (!LaneRenderer.shouldRenderSky()) {
             ci.cancel();
@@ -115,8 +116,9 @@ public class LevelRendererMixin {
 
     /** 云跟随天空开关（同属天空内容）。 */
     @Inject(method = "renderClouds", at = @At("HEAD"), cancellable = true)
-    private void immersivecinematics_laneCloudsSwitch(PoseStack poseStack, Matrix4f matrix4f, float partialTick,
-                                                      double d, double e, double f, CallbackInfo ci) {
+    private void immersivecinematics_laneCloudsSwitch(PoseStack poseStack, Matrix4f matrix4f, Matrix4f matrix4f2,
+                                                      float partialTick, double d, double e, double f,
+                                                      CallbackInfo ci) {
         if (!LaneRenderer.shouldRenderSky()) {
             ci.cancel();
         }
@@ -152,10 +154,10 @@ public class LevelRendererMixin {
     @Inject(method = "renderLevel", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/player/LocalPlayer;isSpectator()Z",
             ordinal = 0, shift = At.Shift.BEFORE))
-    private void immersivecinematics_captureTerrainCamera(PoseStack poseStack, float partialTick, long nanoTime,
-                                                         boolean renderBlockOutline, Camera camera,
-                                                         GameRenderer gameRenderer, LightTexture lightTexture,
-                                                         Matrix4f projectionMatrix, CallbackInfo ci) {
+    private void immersivecinematics_captureTerrainCamera(DeltaTracker deltaTracker, boolean renderBlockOutline,
+                                                         Camera camera, GameRenderer gameRenderer,
+                                                         LightTexture lightTexture, Matrix4f projectionMatrix,
+                                                         Matrix4f modelViewMatrix, CallbackInfo ci) {
         this.immersivecinematics$terrainCamera = camera;
     }
 

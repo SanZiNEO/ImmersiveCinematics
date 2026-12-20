@@ -15,6 +15,7 @@ import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 import com.immersivecinematics.immersive_cinematics.util.FatalErrors;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -52,7 +53,7 @@ public abstract class GameRendererMixin {
      * 晚挂会滞后一帧。{@code renderLevel} 为真且已有世界时才跑，加载中 / 主菜单不驱动、不注册。
      */
     @Inject(method = "render", at = @At("HEAD"))
-    private void onRenderFrameStart(float partialTick, long nanoTime, boolean renderLevel, CallbackInfo ci) {
+    private void onRenderFrameStart(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
         try {
             // 资源重载后重建跨维度视图（监听器只置位，GL 操作必须留在渲染线程）。
@@ -98,7 +99,7 @@ public abstract class GameRendererMixin {
      * 两者分开捕获，一个失败不连带关掉另一个。GL 上下文丢失 / 线程断言等致命异常照常上抛。
      */
     @Inject(method = "render", at = @At("RETURN"))
-    private void onRenderFrameEnd(float partialTick, long nanoTime, boolean renderLevel, CallbackInfo ci) {
+    private void onRenderFrameEnd(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo ci) {
         long frame = ++this.immersivecinematics$frameSeq;
         Minecraft mc = Minecraft.getInstance();
         try {
@@ -132,7 +133,7 @@ public abstract class GameRendererMixin {
     @Inject(method = "render",
             at = @At(value = "INVOKE",
                      target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;bindWrite(Z)V"))
-    private void onWorldPostProcessed(float partialTick, long nanoTime, boolean renderLevel, CallbackInfo ci) {
+    private void onWorldPostProcessed(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo ci) {
         ColorAdjustPass.render(Minecraft.getInstance());
     }
 
@@ -146,9 +147,9 @@ public abstract class GameRendererMixin {
      */
     @Inject(method = "render",
             at = @At(value = "INVOKE",
-                     target = "Lnet/minecraft/client/gui/Gui;render(Lnet/minecraft/client/gui/GuiGraphics;F)V",
+                     target = "Lnet/minecraft/client/gui/Gui;render(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/client/DeltaTracker;)V",
                      shift = At.Shift.AFTER))
-    private void onHudRenderedForCapture(float partialTick, long nanoTime, boolean renderLevel, CallbackInfo ci) {
+    private void onHudRenderedForCapture(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo ci) {
         try {
             CaptureHub.INSTANCE.onHudRendered(Minecraft.getInstance());
         } catch (Exception e) {

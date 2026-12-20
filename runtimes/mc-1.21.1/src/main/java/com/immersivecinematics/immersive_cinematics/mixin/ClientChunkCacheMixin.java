@@ -5,6 +5,7 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.slf4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
@@ -54,12 +55,12 @@ public abstract class ClientChunkCacheMixin {
     }
 
     @Inject(method = "drop", at = @At("HEAD"))
-    private void immersivecinematics_logDrop(int x, int z, CallbackInfo ci) {
+    private void immersivecinematics_logDrop(ChunkPos pos, CallbackInfo ci) {
         if (!CameraManager.INSTANCE.isActive()) return;
         long now = System.currentTimeMillis();
         if (now - lastDropLog >= 1000) {
             lastDropLog = now;
-            LOGGER.info("[chunk-cache] drop [{}, {}]", x, z);
+            LOGGER.info("[chunk-cache] drop [{}, {}]", pos.x, pos.z);
         }
     }
 }

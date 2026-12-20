@@ -2,7 +2,8 @@ package com.immersivecinematics.immersive_cinematics.mixin;
 
 import com.immersivecinematics.immersive_cinematics.client.lane.LaneRenderer;
 import com.immersivecinematics.immersive_cinematics.client.lane.ScriptLaneDriver;
-import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.Util;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,6 +14,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * 整屏合成挂点：{@code GameRenderer.renderLevel} 的 RETURN —— 主画面世界渲染之后，
  * {@code tryTakeScreenshotIfNeeded} / {@code doEntityOutline} / {@code postEffect} / GUI 之前。
+ *
+ * 1.21.1 的 {@code GameRenderer.renderLevel(DeltaTracker)} 不再携带 {@code float partialTick} 与
+ * {@code long nanoTime} 参数：partialTick 取自 {@code DeltaTracker#getGameTimeDeltaPartialTick(true)}
+ * （与 {@code GameRenderer.renderLevel} 内相机 / FOV / 光照使用同一口径），nanoTime 取当前
+ * {@link Util#getNanos()}（原版每帧单调时钟，与旧版 {@code GameRenderer.render} 来源一致）。
  *
  * 本挂点只做 MCOMP 合成：{@link LaneRenderer#render} 逐 lane 渲染并把画面贴到主 framebuffer。
  * lane 来源必须在本帧世界渲染之前注册（{@link ScriptLaneDriver}，见
@@ -29,7 +35,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class LaneRendererMixin {
 
     @Inject(method = "renderLevel", at = @At("RETURN"))
-    private void ic$worldRendered(float partialTick, long nanoTime, PoseStack poseStack, CallbackInfo ci) {
-        LaneRenderer.INSTANCE.render(Minecraft.getInstance(), partialTick, nanoTime);
+    private void ic$worldRendered(DeltaTracker deltaTracker, CallbackInfo ci) {
+        LaneRenderer.INSTANCE.render(Minecraft.getInstance(),
+                deltaTracker.getGameTimeDeltaPartialTick(true), Util.getNanos());
     }
 }
