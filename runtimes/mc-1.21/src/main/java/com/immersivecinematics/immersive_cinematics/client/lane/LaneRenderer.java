@@ -18,13 +18,13 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import com.mojang.logging.LogUtils;
 import com.mojang.math.Axis;
 import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
@@ -47,7 +47,7 @@ import java.util.Objects;
  * lane 级调色顺序固定：lane 渲染 → lane 调色 → 合成（opacity / dest / source）→ 全部 lane 完成后 → master 调色。
  * alpha 契约：lane 级调色只动 RGB、alpha 逐位直通（定义点见 {@code ic_color_adjust.fsh}）。
  * 参数为空 / 恒等 / 着色器不可用时不跑调色，交合成的仍是 lane FBO——默认零差异。
- * 状态：lane 块入口保存、出口还原全局投影 + VertexSorting、逆视图旋转矩阵、mainRenderTarget 与绑定 / 视口。
+ * 状态：lane 块入口保存、出口还原全局投影 + VertexSorting、mainRenderTarget 与绑定 / 视口。
  * 普通 lane 共用一张离屏缓冲；光影包的跨帧历史由 {@link ViewScope} 按 pipeline / 视角持有。
  * 跨维度视图兼容性由 {@link DimensionViews} 判定；不支持或渲染失败时按 {@code written = false} 跳过。
  * 状态所有权：雾 / 深度 / 混合状态由 {@code renderLevel} 自身收敛，视锥每帧重建——这些不需要额外还原。
@@ -208,6 +208,8 @@ public final class LaneRenderer {
     private RenderTarget adjustTarget;
     /** 光影模组（Iris / Oculus）存在性；{@code null} = 未检测。只用于诊断。 */
     private Boolean shaderModPresent;
+    /** 本帧 lane 的 {@link DeltaTracker} 适配（复用实例，渲染线程独占写 partialTick）。 */
+    private final LaneDeltaTracker laneDelta = new LaneDeltaTracker();
 
     /** 当前正在渲染的 lane 的内容开关；lane pass 之外为 {@code null}（主画面不受内容开关影响）。 */
     private static LaneContent activeContent;
@@ -364,6 +366,7 @@ public final class LaneRenderer {
         // 逐 lane 解析视图（空串 / 当前维度 = MAIN 哨兵，零分配；跨维度 = 目标视图或失败）。
         // 解析失败只记在本帧 lane 上：渲染时按失败跳过该 lane，不影响其他 lane 与主画面。
         prepareViews(mc);
+        laneDelta.set(partialTick);
 
         RenderTarget main = mc.getMainRenderTarget();
         int width = main.width;
@@ -372,7 +375,6 @@ public final class LaneRenderer {
 
         Matrix4f prevProjection = RenderSystem.getProjectionMatrix();
         VertexSorting prevSorting = RenderSystem.getVertexSorting();
-        Matrix3f prevInverseViewRotation = RenderSystem.getInverseViewRotationMatrix();
         GameRendererAccessor gameRendererAccessor = (GameRendererAccessor) mc.gameRenderer;
         boolean prevRenderHand = gameRendererAccessor.ic$getRenderHand();
         int currentLane = -1;
@@ -445,7 +447,6 @@ public final class LaneRenderer {
             mc.gameRenderer.setRenderHand(prevRenderHand);
             ((MinecraftAccessor) mc).ic$setMainRenderTarget(main);
             RenderSystem.setProjectionMatrix(prevProjection, prevSorting);
-            RenderSystem.setInverseViewRotationMatrix(prevInverseViewRotation);
             main.bindWrite(false);
             RenderSystem.viewport(0, 0, width, height);
             // 异常兜底：弹的是本帧实际换入过的 bridge（跨维度 lane 的目标渲染器与 mc.levelRenderer 不同），
@@ -643,7 +644,7 @@ public final class LaneRenderer {
                         partialTick);
             }
 
-            // 视图矩阵：复刻 GameRenderer.renderLevel
+            // 视图矩阵：复刻 GameRenderer.renderLevel（1.21.1 起视图矩阵由调用方显式传入）
             PoseStack poseStack = new PoseStack();
             poseStack.mulPose(Axis.XP.rotationDegrees(camera.getXRot()));
             poseStack.mulPose(Axis.YP.rotationDegrees(camera.getYRot() + 180.0F));
@@ -652,7 +653,7 @@ public final class LaneRenderer {
                 // 绕相机视线轴旋转：任何朝向下 roll>0 均为屏幕空间顺时针（画面向右倒）
                 poseStack.mulPose(Axis.of(camera.getLookVector()).rotationDegrees(-roll));
             }
-            RenderSystem.setInverseViewRotationMatrix(new Matrix3f(poseStack.last().normal()).invert());
+            Matrix4f viewMatrix = poseStack.last().pose();
 
             // 该 lane 自己的光学参数：走 GameRendererMixin 的 lane 分支（fov/zoom → 生效 FOV，含畸变保护）
             double fov = gameRendererAccessor.ic$getFov(camera, partialTick, true);
@@ -663,12 +664,12 @@ public final class LaneRenderer {
             Matrix4f cullProjection = gameRendererAccessor.ic$getProjectionMatrix(
                     Math.max(fov, (double) mc.options.fov().get()));
             Vec3 cameraPos = camera.getPosition();
-            renderer.prepareCullFrustum(poseStack, cameraPos, cullProjection);
+            renderer.prepareCullFrustum(cameraPos, viewMatrix, cullProjection);
 
             // 该 lane 自己的视锥 + 相机姿态 → 原版 8 格膨胀剔除 3~5 步收敛，不需要自建剔除方案。
             // 目标视图用自己的渲染器 / 光照贴图 / 世界；主画面仍是原来的 mc.levelRenderer 口径。
-            renderer.renderLevel(poseStack, partialTick, nanoTime, false, camera, gameRenderer,
-                    lightTexture, projection);
+            renderer.renderLevel(laneDelta, false, camera, gameRenderer,
+                    lightTexture, viewMatrix, projection);
 
             // renderLevel 返回后先做一次真实现场采样：GL 错误、实际 READ/DRAW、本阶段目标（lane FBO）
             // 的完整性。begin 内的失败记录随后再取——即使 begin 已失败，也要把世界阶段追加的 1286 /
@@ -787,6 +788,34 @@ public final class LaneRenderer {
 
     /** 一条 lane 本帧的渲染结果：{@code written = false} = 渲染失败 / 未写（{@code target} 不可用）。 */
     private record LaneOutput(RenderTarget target, boolean written) {
+    }
+
+    /**
+     * 单帧 partialTick 的 {@link DeltaTracker} 适配器（渲染线程独占复用）。
+     * 1.21.1 的 {@code LevelRenderer.renderLevel} 改收 {@code DeltaTracker}；lane 原有的 float partialTick
+     * 语义是各 delta 口径都取本次调用传入的 partialTick，三个方法逐项返回同一值。
+     */
+    private static final class LaneDeltaTracker implements DeltaTracker {
+        private float partialTick;
+
+        void set(float partialTick) {
+            this.partialTick = partialTick;
+        }
+
+        @Override
+        public float getGameTimeDeltaTicks() {
+            return partialTick;
+        }
+
+        @Override
+        public float getGameTimeDeltaPartialTick(boolean paused) {
+            return partialTick;
+        }
+
+        @Override
+        public float getRealtimeDeltaTicks() {
+            return partialTick;
+        }
     }
 
     /**

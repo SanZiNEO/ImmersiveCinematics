@@ -8,8 +8,8 @@ import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Minecraft;
@@ -17,6 +17,7 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fStack;
 
 import java.io.IOException;
 
@@ -153,10 +154,10 @@ public final class LaneCompositor {
                     new Matrix4f().setOrtho(0.0F, screenW, screenH, 0.0F, 1000.0F, 3000.0F),
                     VertexSorting.ORTHOGRAPHIC_Z);
 
-            PoseStack modelView = RenderSystem.getModelViewStack();
-            modelView.pushPose();
+            Matrix4fStack modelView = RenderSystem.getModelViewStack();
+            modelView.pushMatrix();
             try {
-                modelView.setIdentity();
+                modelView.identity();
                 modelView.translate(0.0F, 0.0F, -2000.0F);   // 落在正交投影的 z 范围内
                 RenderSystem.applyModelViewMatrix();
 
@@ -169,15 +170,17 @@ public final class LaneCompositor {
                 RenderSystem.setShaderTexture(0, texture.getColorTextureId());
                 RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, opacity);   // ColorModulator.a = 不透明度
 
-                BufferBuilder builder = new BufferBuilder(256);
-                builder.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-                builder.vertex(x0, y1, 0.0).uv(u0, vBottom).endVertex();   // 左下
-                builder.vertex(x1, y1, 0.0).uv(u1, vBottom).endVertex();   // 右下
-                builder.vertex(x1, y0, 0.0).uv(u1, vTop).endVertex();      // 右上
-                builder.vertex(x0, y0, 0.0).uv(u0, vTop).endVertex();      // 左上
-                BufferUploader.drawWithShader(builder.end());
+                try (ByteBufferBuilder vertexBuffer = new ByteBufferBuilder(256)) {
+                    BufferBuilder builder = new BufferBuilder(vertexBuffer,
+                            VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+                    builder.addVertex(x0, y1, 0.0F).setUv(u0, vBottom);   // 左下
+                    builder.addVertex(x1, y1, 0.0F).setUv(u1, vBottom);   // 右下
+                    builder.addVertex(x1, y0, 0.0F).setUv(u1, vTop);      // 右上
+                    builder.addVertex(x0, y0, 0.0F).setUv(u0, vTop);      // 左上
+                    BufferUploader.drawWithShader(builder.buildOrThrow());
+                }
             } finally {
-                modelView.popPose();
+                modelView.popMatrix();
                 RenderSystem.applyModelViewMatrix();
             }
         } catch (RuntimeException e) {

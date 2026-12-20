@@ -8,16 +8,16 @@ import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.server.packs.resources.ResourceManager;
-import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fStack;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -104,7 +104,6 @@ public final class ColorMaskRenderer {
     private static ShaderInstance restoreShader;
     private static final Supplier<ShaderInstance> RESTORE_SHADER = () -> restoreShader;
 
-    private static final BufferBuilder BUILDER = new BufferBuilder(256);
     private static final ByteBuffer LUT_BYTES = ByteBuffer.allocateDirect(LUT_SIZE * 4);
     private static final ByteBuffer DUMMY_BYTES = ByteBuffer.allocateDirect(4);
     private static final ByteBuffer MASK_BYTES = ByteBuffer.allocateDirect(4);
@@ -113,7 +112,6 @@ public final class ColorMaskRenderer {
 
     private static final Matrix4f SAVED_PROJECTION = new Matrix4f();
     private static final Matrix4f SAVED_MODELVIEW = new Matrix4f();
-    private static final Matrix3f SAVED_NORMAL = new Matrix3f();
     private static final Matrix4f ORTHO = new Matrix4f();
 
     static {
@@ -279,11 +277,9 @@ public final class ColorMaskRenderer {
 
         SAVED_PROJECTION.set(RenderSystem.getProjectionMatrix());
         VertexSorting prevSorting = RenderSystem.getVertexSorting();
-        PoseStack modelView = RenderSystem.getModelViewStack();
-        SAVED_MODELVIEW.set(modelView.last().pose());
-        SAVED_NORMAL.set(modelView.last().normal());
+        Matrix4fStack modelView = RenderSystem.getModelViewStack();
+        SAVED_MODELVIEW.set(modelView);
 
-        boolean building = false;
         try {
             if (!ensureShared()) return;
 
@@ -317,7 +313,7 @@ public final class ColorMaskRenderer {
 
             ORTHO.setOrtho(0.0f, w, h, 0.0f, 1000.0f, 3000.0f);
             RenderSystem.setProjectionMatrix(ORTHO, VertexSorting.ORTHOGRAPHIC_Z);
-            modelView.setIdentity();
+            modelView.identity();
             modelView.translate(0.0f, 0.0f, -2000.0f);
             RenderSystem.applyModelViewMatrix();
 
@@ -341,19 +337,16 @@ public final class ColorMaskRenderer {
             RenderSystem.setShaderTexture(0, needsBackdrop ? scratchTexture : dummyTexture);
             activeShader.setSampler("GradientLut", gradient != GRADIENT_NONE ? lutTexture : dummyTexture);
 
-            BufferBuilder builder = BUILDER;
-            builder.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-            building = true;
-            builder.vertex(x0, y1, 0.0).uv(0.0f, 0.0f).endVertex();   // 左下
-            builder.vertex(x1, y1, 0.0).uv(0.0f, 0.0f).endVertex();   // 右下
-            builder.vertex(x1, y0, 0.0).uv(0.0f, 0.0f).endVertex();   // 右上
-            builder.vertex(x0, y0, 0.0).uv(0.0f, 0.0f).endVertex();   // 左上
-            BufferBuilder.RenderedBuffer rendered = builder.end();
-            building = false;
-            BufferUploader.drawWithShader(rendered);
+            try (ByteBufferBuilder vertexBuffer = new ByteBufferBuilder(256)) {
+                BufferBuilder builder = new BufferBuilder(vertexBuffer,
+                        VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+                builder.addVertex(x0, y1, 0.0f).setUv(0.0f, 0.0f);   // 左下
+                builder.addVertex(x1, y1, 0.0f).setUv(0.0f, 0.0f);   // 右下
+                builder.addVertex(x1, y0, 0.0f).setUv(0.0f, 0.0f);   // 右上
+                builder.addVertex(x0, y0, 0.0f).setUv(0.0f, 0.0f);   // 左上
+                BufferUploader.drawWithShader(builder.buildOrThrow());
+            }
         } finally {
-            if (building) BUILDER.discard();
-
             RenderSystem.setProjectionMatrix(SAVED_PROJECTION, prevSorting);
 
             // 先把 shader 指针还原，再 applyModelViewMatrix——确保恢复的是 prevShader 的
@@ -363,8 +356,7 @@ public final class ColorMaskRenderer {
             GlStateManager._glUseProgram(prevProgram);
             RenderSystem.setShaderTexture(0, prevShaderTexture0);
 
-            modelView.last().pose().set(SAVED_MODELVIEW);
-            modelView.last().normal().set(SAVED_NORMAL);
+            modelView.set(SAVED_MODELVIEW);
             RenderSystem.applyModelViewMatrix();
 
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);

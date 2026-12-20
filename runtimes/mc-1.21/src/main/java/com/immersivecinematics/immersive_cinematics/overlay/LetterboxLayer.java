@@ -109,10 +109,10 @@ public class LetterboxLayer implements OverlayLayer {
         float maxX = horizontal ? crossSize : end;
         float maxY = horizontal ? end : crossSize;
         // GuiGraphics.fill 顶点顺序：右下、右上、左上、左下；颜色为黑色 RGBA。
-        buffer.vertex(pose, maxX, maxY, 0.0f).color(0, 0, 0, alpha).endVertex();
-        buffer.vertex(pose, maxX, minY, 0.0f).color(0, 0, 0, alpha).endVertex();
-        buffer.vertex(pose, minX, minY, 0.0f).color(0, 0, 0, alpha).endVertex();
-        buffer.vertex(pose, minX, maxY, 0.0f).color(0, 0, 0, alpha).endVertex();
+        buffer.addVertex(pose, maxX, maxY, 0.0f).setColor(0, 0, 0, alpha);
+        buffer.addVertex(pose, maxX, minY, 0.0f).setColor(0, 0, 0, alpha);
+        buffer.addVertex(pose, minX, minY, 0.0f).setColor(0, 0, 0, alpha);
+        buffer.addVertex(pose, minX, maxY, 0.0f).setColor(0, 0, 0, alpha);
     }
 
     @Override

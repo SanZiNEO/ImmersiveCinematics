@@ -13,8 +13,8 @@ import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Minecraft;
@@ -22,6 +22,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fStack;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -262,10 +263,10 @@ public final class ColorAdjustPass {
                 RenderSystem.setProjectionMatrix(
                         new Matrix4f().setOrtho(0.0F, width, height, 0.0F, 1000.0F, 3000.0F),
                         VertexSorting.ORTHOGRAPHIC_Z);
-                PoseStack modelView = RenderSystem.getModelViewStack();
-                modelView.pushPose();
+                Matrix4fStack modelView = RenderSystem.getModelViewStack();
+                modelView.pushMatrix();
                 try {
-                    modelView.setIdentity();
+                    modelView.identity();
                     modelView.translate(0.0F, 0.0F, -2000.0F);   // 落在正交投影的 z 范围内
                     RenderSystem.applyModelViewMatrix();
 
@@ -282,15 +283,17 @@ public final class ColorAdjustPass {
                     float x1 = (float) width;
                     float y0 = 0.0F;
                     float y1 = (float) height;
-                    BufferBuilder builder = new BufferBuilder(256);
-                    builder.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-                    builder.vertex(x0, y1, 0.0).uv(0.0F, 0.0F).endVertex();   // 左下
-                    builder.vertex(x1, y1, 0.0).uv(1.0F, 0.0F).endVertex();   // 右下
-                    builder.vertex(x1, y0, 0.0).uv(1.0F, 1.0F).endVertex();   // 右上
-                    builder.vertex(x0, y0, 0.0).uv(0.0F, 1.0F).endVertex();   // 左上
-                    BufferUploader.drawWithShader(builder.end());
+                    try (ByteBufferBuilder vertexBuffer = new ByteBufferBuilder(256)) {
+                        BufferBuilder builder = new BufferBuilder(vertexBuffer,
+                                VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+                        builder.addVertex(x0, y1, 0.0F).setUv(0.0F, 0.0F);   // 左下
+                        builder.addVertex(x1, y1, 0.0F).setUv(1.0F, 0.0F);   // 右下
+                        builder.addVertex(x1, y0, 0.0F).setUv(1.0F, 1.0F);   // 右上
+                        builder.addVertex(x0, y0, 0.0F).setUv(0.0F, 1.0F);   // 左上
+                        BufferUploader.drawWithShader(builder.buildOrThrow());
+                    }
                 } finally {
-                    modelView.popPose();
+                    modelView.popMatrix();
                     RenderSystem.applyModelViewMatrix();
                 }
                 // 施加全程无 GL 错误 = 目标确实被这次绘制写满；只查状态、不读回、不同步等待
