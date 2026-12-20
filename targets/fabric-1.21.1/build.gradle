@@ -34,10 +34,10 @@ sourceSets {
         java {
             srcDir '../../api/src/main/java'
             srcDir '../../core/src/main/java'
-            srcDir '../../runtimes/mc-1.20-1.21/src/main/java'
+            srcDir '../../runtimes/mc-1.21/src/main/java'
         }
         resources {
-            srcDir '../../runtimes/mc-1.20-1.21/src/main/resources'
+            srcDir '../../runtimes/mc-1.21/src/main/resources'
         }
     }
 }
@@ -57,7 +57,7 @@ dependencies {
 }
 
 loom {
-    def accessWidener = file("../../runtimes/mc-1.20-1.21/src/main/resources/${mod_id}.accesswidener")
+    def accessWidener = file("../../runtimes/mc-1.21/src/main/resources/${mod_id}.accesswidener")
     if (accessWidener.exists()) {
         accessWidenerPath.set(accessWidener)
     }

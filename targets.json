@@ -31,21 +31,21 @@
       "task": "build"
     },
     "neoforge-1.21.1": {
-      "enabled": false,
+      "enabled": true,
       "loader": "neoforge",
       "mc": "1.21.1",
       "jdk": 21,
-      "runtime": "mc-1.20-1.21",
+      "runtime": "mc-1.21",
       "auiEditor": true,
       "dir": "targets/neoforge-1.21.1",
       "task": "build"
     },
     "fabric-1.21.1": {
-      "enabled": false,
+      "enabled": true,
       "loader": "fabric",
       "mc": "1.21.1",
       "jdk": 21,
-      "runtime": "mc-1.20-1.21",
+      "runtime": "mc-1.21",
       "auiEditor": true,
       "dir": "targets/fabric-1.21.1",
       "task": "build"
