@@ -64,7 +64,7 @@ ImmersiveCinematics/                     # 单主干 main（不按 MC 版本开�
 │       └── util/                        #   Clock / ErrorLog / MathUtil / AudioConstants
 │
 ├── runtimes/                            # 第 3 层：每个 MC 版本独立的适配层
-│   ├── mc-1.20.1/                       #   MC 1.20.1 运行时（Java 17）
+│   ├── mc-1.20.1/                       #   MC 1.20.1 运行时（Java 17），目录结构同下
 │   └── mc-1.21.1/                       #   MC 1.21.1 运行时（Java 21）
 │       ├── src/main/java/com/immersivecinematics/immersive_cinematics/
 │       │   ├── api/                     #   PlaybackApi、ImmersiveCinematicsApi 等 MC 侧门面
