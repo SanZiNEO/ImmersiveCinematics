@@ -351,24 +351,15 @@
             "duration": 0.5,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:sheep ~ ~4 ~"
-                    }
+                    "value": "summon minecraft:sheep ~ ~4 ~"
                   },
                   {
                     "time": 0.01,
-                    "value": {
-                      "event_type": "command",
-                      "command": "give @p minecraft:diamond_sword 1 && give @p minecraft:iron_helmet 1 && give @p minecraft:iron_chestplate 1 && give @p minecraft:iron_leggings 1 && give @p minecraft:iron_boots 1"
-                    }
+                    "value": "give @p minecraft:diamond_sword 1 && give @p minecraft:iron_helmet 1 && give @p minecraft:iron_chestplate 1 && give @p minecraft:iron_leggings 1 && give @p minecraft:iron_boots 1"
                   }
                 ]
               }

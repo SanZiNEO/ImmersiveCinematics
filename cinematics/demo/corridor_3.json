@@ -140,17 +140,11 @@
             "duration": 1.0,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "tp @s ~-5 ~ ~"
-                    }
+                    "value": "tp @s ~-5 ~ ~"
                   }
                 ]
               }

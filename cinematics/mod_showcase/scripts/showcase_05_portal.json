@@ -229,45 +229,27 @@
             "duration": 0.5,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "fill ~-1 ~0 ~6 ~2 ~0 ~6 minecraft:obsidian"
-                    }
+                    "value": "fill ~-1 ~0 ~6 ~2 ~0 ~6 minecraft:obsidian"
                   },
                   {
                     "time": 0.01,
-                    "value": {
-                      "event_type": "command",
-                      "command": "fill ~-1 ~4 ~6 ~2 ~4 ~6 minecraft:obsidian"
-                    }
+                    "value": "fill ~-1 ~4 ~6 ~2 ~4 ~6 minecraft:obsidian"
                   },
                   {
                     "time": 0.02,
-                    "value": {
-                      "event_type": "command",
-                      "command": "fill ~-1 ~0 ~6 ~-1 ~4 ~6 minecraft:obsidian"
-                    }
+                    "value": "fill ~-1 ~0 ~6 ~-1 ~4 ~6 minecraft:obsidian"
                   },
                   {
                     "time": 0.03,
-                    "value": {
-                      "event_type": "command",
-                      "command": "fill ~2 ~0 ~6 ~2 ~4 ~6 minecraft:obsidian"
-                    }
+                    "value": "fill ~2 ~0 ~6 ~2 ~4 ~6 minecraft:obsidian"
                   },
                   {
                     "time": 0.04,
-                    "value": {
-                      "event_type": "command",
-                      "command": "fill ~0 ~1 ~6 ~1 ~3 ~6 minecraft:nether_portal"
-                    }
+                    "value": "fill ~0 ~1 ~6 ~1 ~3 ~6 minecraft:nether_portal"
                   }
                 ]
               }
