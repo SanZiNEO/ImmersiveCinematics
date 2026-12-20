@@ -17,10 +17,15 @@ import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 import com.immersivecinematics.immersive_cinematics.util.FatalErrors;
 import com.immersivecinematics.immersive_cinematics.util.RuleCommandSource;
 import com.mojang.logging.LogUtils;
+import net.minecraft.commands.CommandResultCallback;
+import net.minecraft.commands.CommandSigningContext;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.util.TaskChainer;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
@@ -521,7 +526,7 @@ public class ScriptEventManager {
      *
      * <p>执行口径：命令按脚本定义拆 {@code &&}，每段用
      * {@link RuleCommandSource}（权限 = {@code Config.ruleCommandPermissionLevel}，缺省 2）执行；
-     * 单段异常只记录、不中断。EVENT 轨仍走 {@link #executeCommand}（{@code SuccessOnlySource}，权限 4），
+     * 单段异常只记录、不中断。EVENT 轨仍走 {@link #executeCommand}（{@code EventCommandSource}，权限 4），
      * 两者不共用命令源。审计见 {@link RuleCommandAudit}（不记命令原文）。
      */
     public void handleRuleCommand(ServerPlayer player, String scriptId, String instanceId,
@@ -589,14 +594,19 @@ public class ScriptEventManager {
 
     private void executeCommand(ScriptPlayback pb, ServerPlayer player, String command) {
         String[] parts = command.split("\\s*&&\\s*");
-        // 成功结果（/locate 坐标等）发给玩家，失败反馈吞掉（不打扰玩家，错误原因进 ErrorLog 排查）
-        CommandSourceStack source = new com.immersivecinematics.immersive_cinematics.util.SuccessOnlySource(player);
         for (String part : parts) {
             if (part.trim().isEmpty()) continue;
+            // 1.21.1 起 performPrefixedCommand 无返回值：通过回调记录结果（成功且返回值 > 0 才算成功；
+            // 解析失败 / 未知命令不会触发回调，同样按失败处理）
+            boolean[] succeeded = {false};
+            CommandSourceStack source = new EventCommandSource(player, (success, result) -> {
+                if (success && result > 0) {
+                    succeeded[0] = true;
+                }
+            });
             try {
-                // 返回值 0 = 命令失败（未知命令 / 语法错 / 权限不足），失败反馈已被 SuccessOnlySource 吞掉
-                int result = player.server.getCommands().performPrefixedCommand(source, part.trim());
-                if (result == 0) {
+                player.server.getCommands().performPrefixedCommand(source, part.trim());
+                if (!succeeded[0]) {
                     // 不记录命令原文（审计口径）：只留脚本身份、玩家与命令长度
                     ErrorLog.logRateLimited("Event", "command-failed:" + pb.scriptId + ":" + pb.instanceId, 5000L,
                             "EVENT 命令执行失败（script=" + pb.scriptId + ", instance=" + pb.instanceId
@@ -608,6 +618,26 @@ public class ScriptEventManager {
                 LOGGER.error("事件命令片段执行失败（玩家 {}）：{}",
                         player.getName().getString(), e.getClass().getName());
             }
+        }
+    }
+
+    /**
+     * EVENT 轨命令源（权限恒 4）：成功结果（如 {@code /locate} 坐标）发给玩家，失败反馈丢弃，
+     * 并通过 {@link CommandResultCallback} 回传执行结果（1.21.1 起 {@code performPrefixedCommand}
+     * 不再返回结果值，且 {@code withCallback} 会丢失子类对 {@code sendFailure} 的覆写）。
+     */
+    private static final class EventCommandSource extends CommandSourceStack {
+        EventCommandSource(ServerPlayer player, CommandResultCallback callback) {
+            super(player, player.position(), player.getRotationVector(),
+                    player.serverLevel(), 4, player.getName().getString(),
+                    player.getDisplayName(), player.server, player,
+                    false, callback, EntityAnchorArgument.Anchor.FEET,
+                    CommandSigningContext.ANONYMOUS, TaskChainer.immediate(player.server));
+        }
+
+        @Override
+        public void sendFailure(Component component) {
+            // 失败消息丢弃（作者排查走 ErrorLog）
         }
     }
 

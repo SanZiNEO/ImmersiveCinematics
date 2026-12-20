@@ -46,7 +46,7 @@ public class CinematicCommand {
 
     private static final SuggestionProvider<CommandSourceStack> SCRIPT_SUGGESTIONS = (ctx, builder) -> {
         MinecraftServer server = ctx.getSource().getServer();
-        Path globalDir = server.getServerDirectory().toPath().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
+        Path globalDir = server.getServerDirectory().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
         if (Files.isDirectory(globalDir)) {
             try (Stream<Path> files = Files.walk(globalDir, MAX_SCRIPT_DEPTH)) {
                 files.filter(p -> Files.isRegularFile(p) && p.toString().endsWith(".json"))
@@ -69,7 +69,7 @@ public class CinematicCommand {
         java.util.Set<String> suggestions = new java.util.LinkedHashSet<>();
         ScriptManager.INSTANCE.getAllScripts().stream().map(CinematicScript::getId).forEach(suggestions::add);
         MinecraftServer server = ctx.getSource().getServer();
-        Path globalDir = server.getServerDirectory().toPath().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
+        Path globalDir = server.getServerDirectory().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
         if (Files.isDirectory(globalDir)) {
             try (Stream<Path> files = Files.walk(globalDir, MAX_SCRIPT_DEPTH)) {
                 files.filter(p -> Files.isRegularFile(p) && p.toString().endsWith(".json"))
@@ -152,7 +152,7 @@ public class CinematicCommand {
         CommandSourceStack source = context.getSource();
         MinecraftServer server = source.getServer();
 
-        Path globalDir = server.getServerDirectory().toPath().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
+        Path globalDir = server.getServerDirectory().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
 
         Path scriptPath = findScriptFile(candidates, globalDir);
         if (scriptPath == null) {
@@ -272,7 +272,7 @@ public class CinematicCommand {
      */
     private static String resolveStopScriptId(MinecraftServer server, ResourceLocation location) {
         String literal = location.toString();
-        Path globalDir = server.getServerDirectory().toPath().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
+        Path globalDir = server.getServerDirectory().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
         Path file = findScriptFile(scriptPathCandidates(location), globalDir);
         if (file != null) {
             try {
@@ -289,7 +289,7 @@ public class CinematicCommand {
     private static int reloadScripts(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         MinecraftServer server = source.getServer();
-        Path globalDir = server.getServerDirectory().toPath().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
+        Path globalDir = server.getServerDirectory().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
 
         // 脚本统一从游戏根目录加载，reload = 重新加载持有的脚本（不做任何文件同步）
         try {
@@ -313,7 +313,7 @@ public class CinematicCommand {
         CommandSourceStack source = context.getSource();
         MinecraftServer server = source.getServer();
 
-        Path globalDir = server.getServerDirectory().toPath().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
+        Path globalDir = server.getServerDirectory().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
 
         Path scriptPath = findScriptFile(candidates, globalDir);
         if (scriptPath == null) {

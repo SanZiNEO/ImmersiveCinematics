@@ -23,7 +23,7 @@ public abstract class PlayerAdvancementsMixin {
     @Inject(method = "award", at = @At("RETURN"))
     private void immersivecinematics_onAward(AdvancementHolder advancement, String criterion, CallbackInfoReturnable<Boolean> cir) {
         if (cir.getReturnValue() && this.getOrStartProgress(advancement).isDone()) {
-            ServerEventHandler.onPlayerAdvancement(player, advancement.value());
+            ServerEventHandler.onPlayerAdvancement(player, advancement);
         }
     }
 

@@ -29,7 +29,7 @@ public final class ScriptSyncState {
 
     public static void onScriptSaved(ServerPlayer sender, String fileName) {
         MinecraftServer server = sender.server;
-        Path globalDir = server.getServerDirectory().toPath().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
+        Path globalDir = server.getServerDirectory().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
         Path file = globalDir.resolve(fileName);
         if (!Files.exists(file)) {
             LOGGER.warn("C2SScriptSaved: 文件不存在（全局脚本目录）: {}", file);

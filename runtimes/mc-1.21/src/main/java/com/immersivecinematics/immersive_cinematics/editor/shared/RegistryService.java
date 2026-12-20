@@ -182,10 +182,10 @@ public final class RegistryService {
             var connection = Minecraft.getInstance().getConnection();
             if (connection == null) return null;
             var advancements = connection.getAdvancements()
-                    .getAdvancements()
-                    .getAllAdvancements();
-            return sortedDistinct(advancements.stream().map(advancement ->
-                    advancement.getId().toString()));
+                    .getTree()
+                    .nodes();
+            return sortedDistinct(advancements.stream().map(node ->
+                    node.holder().id().toString()));
         } catch (Exception e) {
             return null;
         }

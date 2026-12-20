@@ -12,7 +12,7 @@ import com.immersivecinematics.immersive_cinematics.trigger.server.fact.*;
 import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 import com.immersivecinematics.immersive_cinematics.util.FatalErrors;
 import com.mojang.brigadier.CommandDispatcher;
-import net.minecraft.advancements.Advancement;
+import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -135,8 +135,8 @@ public final class ServerEventHandler {
     }
 
     /** 成就达成：记 ADVANCEMENT 事实后派发 advancement 事件。 */
-    public static void onPlayerAdvancement(ServerPlayer player, Advancement advancement) {
-        recordEvent(player, FactType.ADVANCEMENT, advancement.getId().toString());
+    public static void onPlayerAdvancement(ServerPlayer player, AdvancementHolder advancement) {
+        recordEvent(player, FactType.ADVANCEMENT, advancement.id().toString());
         TriggerEngine.INSTANCE.onGameEvent("advancement", player);
     }
 

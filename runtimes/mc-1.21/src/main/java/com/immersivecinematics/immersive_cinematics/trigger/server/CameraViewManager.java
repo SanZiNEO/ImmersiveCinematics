@@ -14,15 +14,19 @@ import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.PacketType;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.network.protocol.game.GameProtocols;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -42,6 +46,9 @@ import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -90,9 +97,43 @@ public final class CameraViewManager {
     /** 自定义通道单包上限（原版 CustomPayload 上限 1 MiB，留出信封头余量）。 */
     private static final int MAX_ENVELOPE_PAYLOAD = 1_000_000;
 
+    /** PLAY 客户端原版包类型 → 网络 id（1.21.1 协议表；编码走协议 codec，与客户端一致）。 */
+    private static final Map<PacketType<?>, Integer> CLIENTBOUND_PACKET_IDS = new HashMap<>();
+
+    /** 实体初始配对发包：Fabric 原版签名 {@code (ServerPlayer, Consumer)}。 */
+    private static final Method SEND_PAIRING_CONSUMER = findPairingDataMethod(Consumer.class);
+    /** NeoForge 签名 {@code (ServerPlayer, PacketAndPayloadAcceptor)}（额外同步附件）。 */
+    private static final Method SEND_PAIRING_ACCEPTOR;
+    /** NeoForge {@code PacketAndPayloadAcceptor(Consumer)} 构造器（共享层不能直接引用该类型）。 */
+    private static final Constructor<?> PAYLOAD_ACCEPTOR_CTOR;
+
+    static {
+        GameProtocols.CLIENTBOUND_TEMPLATE.listPackets((type, id) -> CLIENTBOUND_PACKET_IDS.put(type, id));
+        Method acceptor = null;
+        Constructor<?> ctor = null;
+        for (Method m : ServerEntity.class.getMethods()) {
+            if (!"sendPairingData".equals(m.getName()) || m.getParameterCount() != 2) continue;
+            Class<?> second = m.getParameterTypes()[1];
+            if (Consumer.class.isAssignableFrom(second)) continue;
+            try {
+                ctor = second.getConstructor(Consumer.class);
+                acceptor = m;
+                break;
+            } catch (NoSuchMethodException ignored) {
+                // 非预期签名：继续查找
+            }
+        }
+        SEND_PAIRING_ACCEPTOR = acceptor;
+        PAYLOAD_ACCEPTOR_CTOR = ctor;
+    }
+
     private final Map<ViewKey, ViewState> views = new HashMap<>();
     /** 实体流：{@code (玩家 UUID, 目标维度)} → 共享的实体通道（视图只是订阅者）。 */
     private final Map<StreamKey, CameraEntityStream> streams = new HashMap<>();
+
+    /** 服务端 PLAY 客户端协议绑定缓存（按 RegistryAccess 身份失效）。 */
+    private RegistryAccess cachedRegistryAccess;
+    private ProtocolInfo<ClientGamePacketListener> cachedClientbound;
 
     /**
      * H6-5 计量：当前 100 tick 窗口内已提交的信封数与载荷字节数。
@@ -251,6 +292,8 @@ public final class CameraViewManager {
         streams.clear();
         statEnvelopes = 0L;
         statBytes = 0L;
+        cachedRegistryAccess = null;
+        cachedClientbound = null;
     }
 
     /** 维度卸载：释放该维度的视图（尽量补发 forget / remove，ticket 移除失败可忽略）。 */
@@ -291,8 +334,7 @@ public final class CameraViewManager {
                     if (otherViewHasChunk(st, packed)) {
                         continue;
                     }
-                    sendEnvelope(st, new ClientboundForgetLevelChunkPacket(
-                            ChunkPos.getX(packed), ChunkPos.getZ(packed)));
+                    sendEnvelope(st, new ClientboundForgetLevelChunkPacket(new ChunkPos(packed)));
                 }
             }
             unsubscribeView(st, canSend);
@@ -446,7 +488,7 @@ public final class CameraViewManager {
                 if (Math.abs(x - centerX) > radius || Math.abs(z - centerZ) > radius) {
                     // 另一视图仍在用同一区块时不发 forget（客户端共享一份 ClientLevel）
                     if (!otherViewHasChunk(st, packed)) {
-                        sendEnvelope(st, new ClientboundForgetLevelChunkPacket(x, z));
+                        sendEnvelope(st, new ClientboundForgetLevelChunkPacket(new ChunkPos(x, z)));
                     }
                     forget.add(packed);
                 }
@@ -494,8 +536,8 @@ public final class CameraViewManager {
             // 只发初始配对；持续同步由 ChunkMap$TrackedEntity.broadcast 的镜像负责
             try {
                 Consumer<Packet<?>> broadcast = p -> sendEnvelope(st, p);
-                new ServerEntity(st.level, entity, 20, true, broadcast)
-                        .sendPairingData(st.player, p -> sendEnvelope(st, p));
+                ServerEntity serverEntity = new ServerEntity(st.level, entity, 20, true, broadcast);
+                sendPairingData(serverEntity, st.player, p -> sendEnvelope(st, p));
                 stream.interest(id, entity).paired = true;
                 stream.retain(id, viewId);
                 st.sentEntities.add(id);
@@ -762,22 +804,17 @@ public final class CameraViewManager {
         // H6-5 计量：每次进入都计一个信封；未编码（无 id / 编码异常）时字节按 0 计。
         // 只做自增，不改变发送目标、包内容或丢弃判定。
         statEnvelopes++;
-        int id;
-        try {
-            id = ConnectionProtocol.PLAY.getPacketId(PacketFlow.CLIENTBOUND, packet);
-        } catch (Exception e) {
+        if (packet == null || !CLIENTBOUND_PACKET_IDS.containsKey(packet.type())) {
             LOGGER.warn("[camera-view] 原版包未注册（视图 {}，包 {}）：丢弃",
-                    viewId, packet.getClass().getName(), e);
+                    viewId, packet == null ? "null" : packet.getClass().getName());
             return;
         }
-        if (id < 0) {
-            LOGGER.warn("[camera-view] 原版包无网络 id（视图 {}，包 {}）：丢弃",
-                    viewId, packet.getClass().getName());
-            return;
-        }
+        @SuppressWarnings("unchecked")
+        Packet<ClientGamePacketListener> gamePacket = (Packet<ClientGamePacketListener>) packet;
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         try {
-            packet.write(buf);
+            clientboundProtocol(player.server.registryAccess()).codec().encode(buf, gamePacket);
+            int id = buf.readVarInt();
             byte[] payload = new byte[buf.readableBytes()];
             buf.readBytes(payload);
             if (payload.length > MAX_ENVELOPE_PAYLOAD) {
@@ -797,6 +834,47 @@ public final class CameraViewManager {
                     viewId, packet.getClass().getName(), e);
         } finally {
             buf.release();
+        }
+    }
+
+    /** 取（并缓存）服务端 PLAY 客户端协议绑定：编码走原版协议 codec，含包 id 前缀。 */
+    private ProtocolInfo<ClientGamePacketListener> clientboundProtocol(RegistryAccess registryAccess) {
+        if (cachedClientbound == null || cachedRegistryAccess != registryAccess) {
+            cachedRegistryAccess = registryAccess;
+            cachedClientbound = GameProtocols.CLIENTBOUND_TEMPLATE.bind(
+                    buf -> new RegistryFriendlyByteBuf(buf, registryAccess));
+        }
+        return cachedClientbound;
+    }
+
+    private static Method findPairingDataMethod(Class<?> secondParam) {
+        try {
+            return ServerEntity.class.getMethod("sendPairingData", ServerPlayer.class, secondParam);
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 调用当前加载器的 {@link ServerEntity#sendPairingData}：Fabric（原版）直接传 {@code Consumer<Packet<?>>}；
+     * NeoForge 需先包一层 {@code PacketAndPayloadAcceptor}（共享层通过反射适配，不引用加载器类型）。
+     */
+    private static void sendPairingData(ServerEntity serverEntity, ServerPlayer player, Consumer<Packet<?>> sink) {
+        try {
+            if (SEND_PAIRING_CONSUMER != null) {
+                SEND_PAIRING_CONSUMER.invoke(serverEntity, player, sink);
+            } else if (SEND_PAIRING_ACCEPTOR != null && PAYLOAD_ACCEPTOR_CTOR != null) {
+                SEND_PAIRING_ACCEPTOR.invoke(serverEntity, player, PAYLOAD_ACCEPTOR_CTOR.newInstance(sink));
+            } else {
+                throw new IllegalStateException("ServerEntity.sendPairingData 无受支持签名");
+            }
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException re) throw re;
+            if (cause instanceof Error err) throw err;
+            throw new RuntimeException(cause);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
         }
     }
 

@@ -43,7 +43,7 @@ public class ScriptManager {
 
     public void loadAll(MinecraftServer server) {
         scripts.clear();
-        Path scriptDir = server.getServerDirectory().toPath().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
+        Path scriptDir = server.getServerDirectory().toAbsolutePath().resolve(GLOBAL_SCRIPT_DIR);
         loadFromDir(scriptDir, true);
         loaded = true;
         LOGGER.info("Loaded {} scripts from {}", scripts.size(), scriptDir);

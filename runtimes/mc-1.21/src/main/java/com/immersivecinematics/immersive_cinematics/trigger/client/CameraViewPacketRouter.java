@@ -13,14 +13,17 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.network.ConnectionProtocol;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.GameProtocols;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -41,6 +44,18 @@ public final class CameraViewPacketRouter {
 
     /** 已记录过「目标视图不可用」的维度（每个维度只记一次，避免逐包刷屏）。 */
     private static final Set<String> DROPPED_DIMENSIONS = new HashSet<>();
+
+    /** PLAY 客户端原版包 id 集合（1.21.1 协议表；未知 id 单独限频记录）。 */
+    private static final Set<Integer> CLIENTBOUND_PACKET_IDS = new HashSet<>();
+
+    static {
+        GameProtocols.CLIENTBOUND_TEMPLATE.listPackets((type, id) -> CLIENTBOUND_PACKET_IDS.add(id));
+    }
+
+    /** 当前连接的 PLAY 客户端协议绑定缓存（按连接 / RegistryAccess 身份失效）。 */
+    private static ClientPacketListener cachedConnection;
+    private static RegistryAccess cachedRegistryAccess;
+    private static ProtocolInfo<ClientGamePacketListener> cachedClientbound;
 
     private CameraViewPacketRouter() {}
 
@@ -73,17 +88,29 @@ public final class CameraViewPacketRouter {
             mc.level = target;
             ((MinecraftAccessor) mc).ic$setLevelRenderer(targetRenderer);
             accessor.ic$setLevel(target);
-            Packet<?> decoded = ConnectionProtocol.PLAY.createPacket(PacketFlow.CLIENTBOUND,
-                    packet.vanillaPacketId(), new FriendlyByteBuf(Unpooled.wrappedBuffer(packet.payload())));
-            if (decoded == null) {
-                ErrorLog.logRateLimited("CameraView", "route-id:" + packet.vanillaPacketId(), FAIL_LOG_INTERVAL_MS,
-                        "跨维度视图数据包的原版包 id 未注册（id " + packet.vanillaPacketId()
+            int vanillaId = packet.vanillaPacketId();
+            if (!CLIENTBOUND_PACKET_IDS.contains(vanillaId)) {
+                ErrorLog.logRateLimited("CameraView", "route-id:" + vanillaId, FAIL_LOG_INTERVAL_MS,
+                        "跨维度视图数据包的原版包 id 未注册（id " + vanillaId
                                 + "，维度 " + dimension + "）：本包已丢弃");
                 return;
             }
-            @SuppressWarnings("unchecked")
-            Packet<ClientGamePacketListener> gamePacket = (Packet<ClientGamePacketListener>) decoded;
-            gamePacket.handle(connection);
+            ProtocolInfo<ClientGamePacketListener> protocol = clientboundProtocol(connection);
+            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(5 + packet.payload().length));
+            try {
+                buf.writeVarInt(vanillaId);
+                buf.writeBytes(packet.payload());
+                Packet<? super ClientGamePacketListener> decoded = protocol.codec().decode(buf);
+                if (buf.isReadable()) {
+                    throw new IOException("跨维度视图数据包解码后仍有 " + buf.readableBytes()
+                            + " 字节未消费（原版包 id " + vanillaId + "）");
+                }
+                @SuppressWarnings("unchecked")
+                Packet<ClientGamePacketListener> gamePacket = (Packet<ClientGamePacketListener>) decoded;
+                gamePacket.handle(connection);
+            } finally {
+                buf.release();
+            }
             // 区块包只入队光照更新；在全局仍指向目标视图时排空，脏区块才会落到目标渲染器
             target.pollLightUpdates();
         } catch (Throwable t) {
@@ -96,5 +123,17 @@ public final class CameraViewPacketRouter {
             mc.level = previousLevel;
             ((MinecraftAccessor) mc).ic$setLevelRenderer(previousRenderer);
         }
+    }
+
+    /** 取（并缓存）当前连接的 PLAY 客户端协议绑定：解码走原版协议 codec（输入含包 id 前缀）。 */
+    private static ProtocolInfo<ClientGamePacketListener> clientboundProtocol(ClientPacketListener connection) {
+        RegistryAccess registryAccess = connection.registryAccess();
+        if (cachedClientbound == null || cachedConnection != connection || cachedRegistryAccess != registryAccess) {
+            cachedConnection = connection;
+            cachedRegistryAccess = registryAccess;
+            cachedClientbound = GameProtocols.CLIENTBOUND_TEMPLATE.bind(
+                    buf -> new RegistryFriendlyByteBuf(buf, registryAccess));
+        }
+        return cachedClientbound;
     }
 }
