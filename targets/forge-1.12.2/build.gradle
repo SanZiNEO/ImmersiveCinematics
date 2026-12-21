@@ -88,12 +88,15 @@ public final class ModMetadata {
 }
 
 // 四层结构：本 target 的加载器入口 + 共享 api / core / runtime 物理源码目录。
-// 1.12.2 runtime 先行挂接；api/core 待主控在降级完成后整合。
+// BaseCameraProvider 引用 1.12.2 runtime 尚未提供的 CameraState，暂从本 target 编译中排除。
 sourceSets {
     main {
         java {
             srcDir generatedMetadataDir
+            srcDir '../../api/src/main/java'
+            srcDir '../../core/src/main/java'
             srcDir '../../runtimes/mc-1.12/src/main/java'
+            exclude 'com/immersivecinematics/immersive_cinematics/api/BaseCameraProvider.java'
         }
         resources {
             srcDir '../../runtimes/mc-1.12/src/main/resources'
@@ -128,6 +131,7 @@ configurations {
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     forgeUniversal "net.minecraftforge:forge:${minecraft_version}-${forge_version}:universal@jar"
+    implementation 'org.slf4j:slf4j-api:2.0.1'
 }
 
 // MergeTool 1.0.13 在 1.12.2 合并产物中使用了带 Side.BUKKIT 的错误 Side.class，
