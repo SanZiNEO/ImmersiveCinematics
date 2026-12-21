@@ -54,7 +54,76 @@ public interface EditorFlightControl {
      *
      * <p>纯数据记录；序列化由调用方负责，本类型不带传输语义。</p>
      */
-    record FlightState(double x, double y, double z,
-                       float yaw, float pitch, float roll, float fov, float zoom, boolean absolute) {
+    final class FlightState {
+
+        private final double x;
+        private final double y;
+        private final double z;
+        private final float yaw;
+        private final float pitch;
+        private final float roll;
+        private final float fov;
+        private final float zoom;
+        private final boolean absolute;
+
+        public FlightState(double x, double y, double z,
+                           float yaw, float pitch, float roll, float fov, float zoom, boolean absolute) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.yaw = yaw;
+            this.pitch = pitch;
+            this.roll = roll;
+            this.fov = fov;
+            this.zoom = zoom;
+            this.absolute = absolute;
+        }
+
+        public double x() { return x; }
+        public double y() { return y; }
+        public double z() { return z; }
+        public float yaw() { return yaw; }
+        public float pitch() { return pitch; }
+        public float roll() { return roll; }
+        public float fov() { return fov; }
+        public float zoom() { return zoom; }
+        public boolean absolute() { return absolute; }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof FlightState)) return false;
+            FlightState that = (FlightState) o;
+            return Double.compare(that.x, x) == 0
+                    && Double.compare(that.y, y) == 0
+                    && Double.compare(that.z, z) == 0
+                    && Float.compare(that.yaw, yaw) == 0
+                    && Float.compare(that.pitch, pitch) == 0
+                    && Float.compare(that.roll, roll) == 0
+                    && Float.compare(that.fov, fov) == 0
+                    && Float.compare(that.zoom, zoom) == 0
+                    && absolute == that.absolute;
+        }
+
+        @Override
+        public int hashCode() {
+            int result = Double.hashCode(x);
+            result = 31 * result + Double.hashCode(y);
+            result = 31 * result + Double.hashCode(z);
+            result = 31 * result + Float.hashCode(yaw);
+            result = 31 * result + Float.hashCode(pitch);
+            result = 31 * result + Float.hashCode(roll);
+            result = 31 * result + Float.hashCode(fov);
+            result = 31 * result + Float.hashCode(zoom);
+            result = 31 * result + Boolean.hashCode(absolute);
+            return result;
+        }
+
+        @Override
+        public String toString() {
+            return "FlightState[x=" + x + ", y=" + y + ", z=" + z
+                    + ", yaw=" + yaw + ", pitch=" + pitch + ", roll=" + roll
+                    + ", fov=" + fov + ", zoom=" + zoom + ", absolute=" + absolute + "]";
+        }
     }
 }

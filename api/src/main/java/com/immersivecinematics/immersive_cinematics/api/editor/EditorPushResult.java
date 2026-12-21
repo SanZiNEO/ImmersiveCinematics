@@ -1,6 +1,9 @@
 package com.immersivecinematics.immersive_cinematics.api.editor;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 编辑器脚本推送结果。属于编辑器稳定合同（{@code api/editor}），纯 Java 记录，
@@ -14,11 +17,70 @@ import java.util.List;
  * <p>序列化边界：本类型不自带 JSON 语义——{@code editor.ack} 的报文由
  * {@code WebEditorApi} 手工拼装；本包不依赖 Gson，也不引用任何 Minecraft 类型。</p>
  */
-public record EditorPushResult(boolean ok, List<String> issues, String reason) {
+public final class EditorPushResult {
 
-    public EditorPushResult {
-        issues = issues == null ? List.of() : List.copyOf(issues);
-        reason = ok ? null : (reason == null || reason.isBlank() ? "push failed" : reason);
+    private final boolean ok;
+    private final List<String> issues;
+    private final String reason;
+
+    public EditorPushResult(boolean ok, List<String> issues, String reason) {
+        this.ok = ok;
+        this.issues = issues == null ? Collections.<String>emptyList() : copyOf(issues);
+        this.reason = ok ? null : (reason == null || isBlank(reason) ? "push failed" : reason);
+    }
+
+    private static List<String> copyOf(List<String> source) {
+        List<String> copy = new ArrayList<>(source);
+        for (String issue : copy) {
+            if (issue == null) {
+                throw new NullPointerException();
+            }
+        }
+        return Collections.unmodifiableList(copy);
+    }
+
+    private static boolean isBlank(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (!Character.isWhitespace(text.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public boolean ok() {
+        return ok;
+    }
+
+    public List<String> issues() {
+        return issues;
+    }
+
+    public String reason() {
+        return reason;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof EditorPushResult)) return false;
+        EditorPushResult that = (EditorPushResult) o;
+        return ok == that.ok
+                && Objects.equals(issues, that.issues)
+                && Objects.equals(reason, that.reason);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = Boolean.hashCode(ok);
+        result = 31 * result + Objects.hashCode(issues);
+        result = 31 * result + Objects.hashCode(reason);
+        return result;
+    }
+
+    @Override
+    public String toString() {
+        return "EditorPushResult[ok=" + ok + ", issues=" + issues + ", reason=" + reason + "]";
     }
 
     /** 推送成功；{@code issues} 可含警告。 */

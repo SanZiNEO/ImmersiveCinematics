@@ -35,52 +35,211 @@ import java.util.Objects;
  * @param labelKey 编辑器 i18n 键；缺省用 {@code path}
  * @param unit 编辑器显示单位（如 {@code degree}）；不影响运行时
  */
-public record ObjectDef(
-        String path,
-        PropertyMode mode,
-        PropertyType type,
-        Object defaultValue,
-        Interp interp,
-        String requires,
-        boolean required,
-        List<String> enumValues,
-        boolean nullable,
-        Double min,
-        Double max,
-        String section,
-        String group,
-        List<String> appliesTo,
-        String labelKey,
-        String unit) {
+public final class ObjectDef {
 
-    public ObjectDef {
+    private final String path;
+    private final PropertyMode mode;
+    private final PropertyType type;
+    private final Object defaultValue;
+    private final Interp interp;
+    private final String requires;
+    private final boolean required;
+    private final List<String> enumValues;
+    private final boolean nullable;
+    private final Double min;
+    private final Double max;
+    private final String section;
+    private final String group;
+    private final List<String> appliesTo;
+    private final String labelKey;
+    private final String unit;
+
+    public ObjectDef(
+            String path,
+            PropertyMode mode,
+            PropertyType type,
+            Object defaultValue,
+            Interp interp,
+            String requires,
+            boolean required,
+            List<String> enumValues,
+            boolean nullable,
+            Double min,
+            Double max,
+            String section,
+            String group,
+            List<String> appliesTo,
+            String labelKey,
+            String unit) {
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(mode, "mode");
         Objects.requireNonNull(type, "type");
-        defaultValue = immutableDefault(defaultValue);
-        interp = interp == null ? Interp.NONE : interp;
-        requires = requires == null || requires.isBlank() ? null : requires;
-        enumValues = enumValues == null
-                ? Collections.emptyList()
+        this.path = path;
+        this.mode = mode;
+        this.type = type;
+        this.defaultValue = immutableDefault(defaultValue);
+        this.interp = interp == null ? Interp.NONE : interp;
+        this.requires = requires == null || isBlank(requires) ? null : requires;
+        this.required = required;
+        this.enumValues = enumValues == null
+                ? Collections.<String>emptyList()
                 : Collections.unmodifiableList(new ArrayList<>(enumValues));
-        appliesTo = appliesTo == null
-                ? Collections.emptyList()
+        this.nullable = nullable || type == PropertyType.NULLABLE_FLOAT;
+        this.min = min;
+        this.max = max;
+        this.section = section;
+        this.group = group;
+        this.appliesTo = appliesTo == null
+                ? Collections.<String>emptyList()
                 : Collections.unmodifiableList(new ArrayList<>(appliesTo));
-        nullable = nullable || type == PropertyType.NULLABLE_FLOAT;
+        this.labelKey = labelKey;
+        this.unit = unit;
+    }
+
+    private static boolean isBlank(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (!Character.isWhitespace(text.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Object immutableDefault(Object value) {
-        if (value instanceof Map<?, ?> map) {
+        if (value instanceof Map) {
+            Map<?, ?> map = (Map<?, ?>) value;
             Map<Object, Object> copy = new LinkedHashMap<>();
-            map.forEach((key, child) -> copy.put(key, immutableDefault(child)));
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                copy.put(entry.getKey(), immutableDefault(entry.getValue()));
+            }
             return Collections.unmodifiableMap(copy);
         }
-        if (value instanceof List<?> list) {
+        if (value instanceof List) {
+            List<?> list = (List<?>) value;
             List<Object> copy = new ArrayList<>(list.size());
             for (Object child : list) copy.add(immutableDefault(child));
             return Collections.unmodifiableList(copy);
         }
         return value;
+    }
+
+    public String path() {
+        return path;
+    }
+
+    public PropertyMode mode() {
+        return mode;
+    }
+
+    public PropertyType type() {
+        return type;
+    }
+
+    public Object defaultValue() {
+        return defaultValue;
+    }
+
+    public Interp interp() {
+        return interp;
+    }
+
+    public String requires() {
+        return requires;
+    }
+
+    public boolean required() {
+        return required;
+    }
+
+    public List<String> enumValues() {
+        return enumValues;
+    }
+
+    public boolean nullable() {
+        return nullable;
+    }
+
+    public Double min() {
+        return min;
+    }
+
+    public Double max() {
+        return max;
+    }
+
+    public String section() {
+        return section;
+    }
+
+    public String group() {
+        return group;
+    }
+
+    public List<String> appliesTo() {
+        return appliesTo;
+    }
+
+    public String labelKey() {
+        return labelKey;
+    }
+
+    public String unit() {
+        return unit;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof ObjectDef)) return false;
+        ObjectDef that = (ObjectDef) o;
+        return required == that.required
+                && nullable == that.nullable
+                && Objects.equals(path, that.path)
+                && mode == that.mode
+                && type == that.type
+                && Objects.equals(defaultValue, that.defaultValue)
+                && interp == that.interp
+                && Objects.equals(requires, that.requires)
+                && Objects.equals(enumValues, that.enumValues)
+                && Objects.equals(min, that.min)
+                && Objects.equals(max, that.max)
+                && Objects.equals(section, that.section)
+                && Objects.equals(group, that.group)
+                && Objects.equals(appliesTo, that.appliesTo)
+                && Objects.equals(labelKey, that.labelKey)
+                && Objects.equals(unit, that.unit);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = Objects.hashCode(path);
+        result = 31 * result + Objects.hashCode(mode);
+        result = 31 * result + Objects.hashCode(type);
+        result = 31 * result + Objects.hashCode(defaultValue);
+        result = 31 * result + Objects.hashCode(interp);
+        result = 31 * result + Objects.hashCode(requires);
+        result = 31 * result + Boolean.hashCode(required);
+        result = 31 * result + Objects.hashCode(enumValues);
+        result = 31 * result + Boolean.hashCode(nullable);
+        result = 31 * result + Objects.hashCode(min);
+        result = 31 * result + Objects.hashCode(max);
+        result = 31 * result + Objects.hashCode(section);
+        result = 31 * result + Objects.hashCode(group);
+        result = 31 * result + Objects.hashCode(appliesTo);
+        result = 31 * result + Objects.hashCode(labelKey);
+        result = 31 * result + Objects.hashCode(unit);
+        return result;
+    }
+
+    @Override
+    public String toString() {
+        return "ObjectDef[path=" + path + ", mode=" + mode + ", type=" + type
+                + ", defaultValue=" + defaultValue + ", interp=" + interp
+                + ", requires=" + requires + ", required=" + required
+                + ", enumValues=" + enumValues + ", nullable=" + nullable
+                + ", min=" + min + ", max=" + max + ", section=" + section
+                + ", group=" + group + ", appliesTo=" + appliesTo
+                + ", labelKey=" + labelKey + ", unit=" + unit + "]";
     }
 
     /** 开始构造一条声明。 */

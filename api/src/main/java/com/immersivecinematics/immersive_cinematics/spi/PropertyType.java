@@ -40,17 +40,27 @@ public enum PropertyType {
         if (name == null) {
             return null;
         }
-        return switch (name) {
-            case "float" -> FLOAT;
-            case "int" -> INT;
-            case "bool" -> BOOL;
-            case "string" -> STRING;
-            case "enum" -> ENUM;
-            case "ref" -> REF;
-            case "nullable_float" -> NULLABLE_FLOAT;
-            case "struct" -> STRUCT;
-            case "event_record" -> EVENT_RECORD;
-            default -> null;
-        };
+        switch (name) {
+            case "float":
+                return FLOAT;
+            case "int":
+                return INT;
+            case "bool":
+                return BOOL;
+            case "string":
+                return STRING;
+            case "enum":
+                return ENUM;
+            case "ref":
+                return REF;
+            case "nullable_float":
+                return NULLABLE_FLOAT;
+            case "struct":
+                return STRUCT;
+            case "event_record":
+                return EVENT_RECORD;
+            default:
+                return null;
+        }
     }
 }

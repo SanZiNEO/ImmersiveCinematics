@@ -13,7 +13,9 @@ package com.immersivecinematics.immersive_cinematics.spi;
  *
  * @param id 轨道类型标识；非 {@code null}、非空白、无首尾空白
  */
-public record TrackTypeId(String id) {
+public final class TrackTypeId {
+
+    private final String id;
 
     /** 镜头位置 / 朝向 / 光学控制；每份脚本最多 1 条。 */
     public static final TrackTypeId CAMERA = new TrackTypeId("CAMERA");
@@ -36,13 +38,53 @@ public record TrackTypeId(String id) {
     /** 画面颜色调整轨道（master，作用于合成输出）；不限数量。 */
     public static final TrackTypeId ADJUST = new TrackTypeId("ADJUST");
 
-    public TrackTypeId {
-        if (id == null || id.isBlank()) {
+    public TrackTypeId(String id) {
+        if (id == null || isBlank(id)) {
             throw new IllegalArgumentException("轨道类型 id 不能为 null 或空白");
         }
-        if (!id.equals(id.strip())) {
+        if (!id.equals(strip(id))) {
             throw new IllegalArgumentException("轨道类型 id 不能有首尾空白: '" + id + "'");
         }
+        this.id = id;
+    }
+
+    private static boolean isBlank(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (!Character.isWhitespace(text.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String strip(String text) {
+        int start = 0;
+        int end = text.length();
+        while (start < end && Character.isWhitespace(text.charAt(start))) {
+            start++;
+        }
+        while (end > start && Character.isWhitespace(text.charAt(end - 1))) {
+            end--;
+        }
+        return text.substring(start, end);
+    }
+
+    /** 轨道类型标识。 */
+    public String id() {
+        return id;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof TrackTypeId)) return false;
+        TrackTypeId that = (TrackTypeId) o;
+        return id.equals(that.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return id.hashCode();
     }
 
     /**

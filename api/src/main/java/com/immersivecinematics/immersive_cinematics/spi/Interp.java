@@ -1,5 +1,8 @@
 package com.immersivecinematics.immersive_cinematics.spi;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Set;
 
 /**
@@ -21,7 +24,8 @@ public enum Interp {
     STEP;
 
     /** 缺省按角度插值的路径名。 */
-    private static final Set<String> ANGLE_PATHS = Set.of("yaw", "roll", "yaw_lock", "pitch_lock");
+    private static final Set<String> ANGLE_PATHS = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList("yaw", "roll", "yaw_lock", "pitch_lock")));
 
     /**
      * 按 schema 文档 §3.4 推导缺省插值方式。
@@ -76,12 +80,19 @@ public enum Interp {
         if (type == null) {
             return false;
         }
-        return switch (this) {
-            case ANGLE -> type == PropertyType.FLOAT || type == PropertyType.NULLABLE_FLOAT;
-            case GEOMETRIC -> type == PropertyType.FLOAT;
-            case LINEAR -> type == PropertyType.FLOAT || type == PropertyType.NULLABLE_FLOAT;
-            case STEP -> type != PropertyType.EVENT_RECORD && type != PropertyType.STRUCT;
-            case NONE -> true;
-        };
+        switch (this) {
+            case ANGLE:
+                return type == PropertyType.FLOAT || type == PropertyType.NULLABLE_FLOAT;
+            case GEOMETRIC:
+                return type == PropertyType.FLOAT;
+            case LINEAR:
+                return type == PropertyType.FLOAT || type == PropertyType.NULLABLE_FLOAT;
+            case STEP:
+                return type != PropertyType.EVENT_RECORD && type != PropertyType.STRUCT;
+            case NONE:
+                return true;
+            default:
+                throw new AssertionError(this);
+        }
     }
 }

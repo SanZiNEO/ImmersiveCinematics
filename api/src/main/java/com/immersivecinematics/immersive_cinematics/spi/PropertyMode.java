@@ -24,11 +24,15 @@ public enum PropertyMode {
         if (name == null) {
             return null;
         }
-        return switch (name) {
-            case "value" -> VALUE;
-            case "animated" -> ANIMATED;
-            case "event" -> EVENT;
-            default -> null;
-        };
+        switch (name) {
+            case "value":
+                return VALUE;
+            case "animated":
+                return ANIMATED;
+            case "event":
+                return EVENT;
+            default:
+                return null;
+        }
     }
 }
