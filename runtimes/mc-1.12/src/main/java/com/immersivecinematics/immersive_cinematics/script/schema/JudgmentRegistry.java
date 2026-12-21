@@ -281,7 +281,8 @@ public final class JudgmentRegistry {
         if (judgmentNode == null) {
             throw new ObjectFormatException(path, "判定条件不能为空");
         }
-        for (String key : judgmentNode.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : judgmentNode.entrySet()) {
+            String key = entry.getKey();
             if (!ID_KEY.equals(key) && !ARGS_KEY.equals(key)) {
                 throw new ObjectFormatException(path + "." + key, "未知键（判定只有 id / args）");
             }
@@ -427,7 +428,8 @@ public final class JudgmentRegistry {
             }
             args = argsElement.getAsJsonObject();
         }
-        for (String key : args.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : args.entrySet()) {
+            String key = entry.getKey();
             if (!declarations.containsKey(key)) {
                 throw new ObjectFormatException(path + "." + key, "未知参数（可用: "
                         + String.join(", ", declarations.keySet()) + "）");
