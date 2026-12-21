@@ -92,38 +92,23 @@
             "duration": 10,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [EVENT] 0s"
-                    }
+                    "value": "say [EVENT] 0s"
                   },
                   {
                     "time": 3.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [EVENT] 3s"
-                    }
+                    "value": "say [EVENT] 3s"
                   },
                   {
                     "time": 6.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [EVENT] 6s"
-                    }
+                    "value": "say [EVENT] 6s"
                   },
                   {
                     "time": 9.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [EVENT] 9s"
-                    }
+                    "value": "say [EVENT] 9s"
                   }
                 ]
               }

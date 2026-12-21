@@ -178,80 +178,47 @@
             "duration": 20,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:overworld run fill -6 78 -8 6 78 10 minecraft:grass_block"
-                    }
+                    "value": "execute in minecraft:overworld run fill -6 78 -8 6 78 10 minecraft:grass_block"
                   },
                   {
                     "time": 0.1,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:overworld run tp @s 0 79 -6"
-                    }
+                    "value": "execute in minecraft:overworld run tp @s 0 79 -6"
                   },
                   {
                     "time": 0.2,
-                    "value": {
-                      "event_type": "command",
-                      "command": "gamemode creative"
-                    }
+                    "value": "gamemode creative"
                   },
                   {
                     "time": 0.3,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:overworld run kill @e[type=minecraft:pig]"
-                    }
+                    "value": "execute in minecraft:overworld run kill @e[type=minecraft:pig]"
                   },
                   {
                     "time": 0.4,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:overworld run summon minecraft:pig 0 79 3 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:overworld run summon minecraft:pig 0 79 3 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
                   },
                   {
                     "time": 0.5,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:overworld run summon minecraft:pig 2 79 3 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:overworld run summon minecraft:pig 2 79 3 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
                   },
                   {
                     "time": 0.6,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:overworld run summon minecraft:pig -2 79 3 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:overworld run summon minecraft:pig -2 79 3 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
                   },
                   {
                     "time": 0.7,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:overworld run summon minecraft:pig 0 79 6 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:overworld run summon minecraft:pig 0 79 6 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
                   },
                   {
                     "time": 0.9,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [h10-same-dim] start: 4 AI pigs on overworld platform, F6 camera fixed at (0,80,0) for 20s"
-                    }
+                    "value": "say [h10-same-dim] start: 4 AI pigs on overworld platform, F6 camera fixed at (0,80,0) for 20s"
                   },
                   {
                     "time": 19.5,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [h10-same-dim] done: pigs must have moved continuously"
-                    }
+                    "value": "say [h10-same-dim] done: pigs must have moved continuously"
                   }
                 ]
               }

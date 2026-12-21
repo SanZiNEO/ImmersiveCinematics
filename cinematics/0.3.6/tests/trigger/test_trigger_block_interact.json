@@ -92,17 +92,11 @@
             "duration": 6,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "give @p minecraft:obsidian 10 && give @p minecraft:flint_and_steel 1 && say [下一步] 进入下界，触发 test_trigger_dimension"
-                    }
+                    "value": "give @p minecraft:obsidian 10 && give @p minecraft:flint_and_steel 1 && say [下一步] 进入下界，触发 test_trigger_dimension"
                   }
                 ]
               }

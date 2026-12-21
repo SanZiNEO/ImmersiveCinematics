@@ -4,7 +4,7 @@
 
 # handler（事件处理）
 
-对应路径：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/handler/`
+对应路径：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/handler/`
 
 功能树：
 

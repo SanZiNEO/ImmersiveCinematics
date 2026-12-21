@@ -92,45 +92,27 @@
             "duration": 10,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [EVENT] 开始"
-                    }
+                    "value": "say [EVENT] 开始"
                   },
                   {
                     "time": 2.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [EVENT] 2秒后"
-                    }
+                    "value": "say [EVENT] 2秒后"
                   },
                   {
                     "time": 4.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [EVENT] 4秒后"
-                    }
+                    "value": "say [EVENT] 4秒后"
                   },
                   {
                     "time": 6.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [EVENT] 6秒后"
-                    }
+                    "value": "say [EVENT] 6秒后"
                   },
                   {
                     "time": 8.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [EVENT] 结束"
-                    }
+                    "value": "say [EVENT] 结束"
                   }
                 ]
               }

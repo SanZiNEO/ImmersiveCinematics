@@ -260,24 +260,15 @@
             "duration": 0.5,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "give @p minecraft:obsidian 20"
-                    }
+                    "value": "give @p minecraft:obsidian 20"
                   },
                   {
                     "time": 0.01,
-                    "value": {
-                      "event_type": "command",
-                      "command": "give @p minecraft:flint_and_steel 1"
-                    }
+                    "value": "give @p minecraft:flint_and_steel 1"
                   }
                 ]
               }

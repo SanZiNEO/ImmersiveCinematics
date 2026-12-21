@@ -58,35 +58,35 @@
             "start_time": 0,
             "duration": 4,
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 1,
-                    "value": {
-                      "command": "/say [objects] event t=1",
-                      "event_type": "command"
-                    }
+                    "value": "/say [objects] event t=1"
                   },
                   {
                     "time": 2,
-                    "value": {
-                      "command": "/say [objects] event t=2 at 100,-200",
-                      "event_type": "command",
-                      "position": {
-                        "x": 100,
-                        "z": -200
-                      }
-                    }
+                    "value": "/say [objects] event t=2 at 100,-200"
                   },
                   {
                     "time": 3,
-                    "value": {
-                      "command": "",
-                      "event_type": "command"
-                    }
+                    "value": ""
+                  }
+                ]
+              },
+              "position.x": {
+                "keyframes": [
+                  {
+                    "time": 2,
+                    "value": 100
+                  }
+                ]
+              },
+              "position.z": {
+                "keyframes": [
+                  {
+                    "time": 2,
+                    "value": -200
                   }
                 ]
               }

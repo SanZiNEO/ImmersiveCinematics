@@ -385,87 +385,51 @@
             "duration": 20,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:overworld run tp @s 0 80 0"
-                    }
+                    "value": "execute in minecraft:overworld run tp @s 0 80 0"
                   },
                   {
                     "time": 0.2,
-                    "value": {
-                      "event_type": "command",
-                      "command": "gamemode creative"
-                    }
+                    "value": "gamemode creative"
                   },
                   {
                     "time": 0.3,
-                    "value": {
-                      "event_type": "command",
-                      "command": "gamerule doMobSpawning true"
-                    }
+                    "value": "gamerule doMobSpawning true"
                   },
                   {
                     "time": 0.4,
-                    "value": {
-                      "event_type": "command",
-                      "command": "difficulty normal"
-                    }
+                    "value": "difficulty normal"
                   },
                   {
                     "time": 0.5,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_end run kill @e[type=minecraft:enderman]"
-                    }
+                    "value": "execute in minecraft:the_end run kill @e[type=minecraft:enderman]"
                   },
                   {
                     "time": 0.6,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_nether run kill @e[type=minecraft:zombie]"
-                    }
+                    "value": "execute in minecraft:the_nether run kill @e[type=minecraft:zombie]"
                   },
                   {
                     "time": 0.7,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_end run summon minecraft:enderman 79 61.6 -21 {NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:the_end run summon minecraft:enderman 79 61.6 -21 {NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Silent:1b}"
                   },
                   {
                     "time": 0.8,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_nether run summon minecraft:zombie 0 70 5 {NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:the_nether run summon minecraft:zombie 0 70 5 {NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Silent:1b}"
                   },
                   {
                     "time": 0.9,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [crossdim-view] start: player stays overworld; end lane top-left, nether lane top-right"
-                    }
+                    "value": "say [crossdim-view] start: player stays overworld; end lane top-left, nether lane top-right"
                   },
                   {
                     "time": 10.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [crossdim-view] top-left: enderman in the_end; top-right: zombie in the_nether"
-                    }
+                    "value": "say [crossdim-view] top-left: enderman in the_end; top-right: zombie in the_nether"
                   },
                   {
                     "time": 20.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [crossdim-view] done: player dimension unchanged"
-                    }
+                    "value": "say [crossdim-view] done: player dimension unchanged"
                   }
                 ]
               }

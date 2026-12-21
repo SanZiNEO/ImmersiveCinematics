@@ -87,17 +87,11 @@
             "duration": 1,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:armor_stand ~ ~2 ~"
-                    }
+                    "value": "summon minecraft:armor_stand ~ ~2 ~"
                   }
                 ]
               }
@@ -108,17 +102,11 @@
             "duration": 1,
             "id": "c2_2",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 4.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "tp @e[type=minecraft:armor_stand,limit=1] ~8 ~ ~"
-                    }
+                    "value": "tp @e[type=minecraft:armor_stand,limit=1] ~8 ~ ~"
                   }
                 ]
               }

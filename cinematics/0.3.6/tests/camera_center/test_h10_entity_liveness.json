@@ -374,143 +374,83 @@
             "duration": 20,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:overworld run tp @s 0 80 0"
-                    }
+                    "value": "execute in minecraft:overworld run tp @s 0 80 0"
                   },
                   {
                     "time": 0.1,
-                    "value": {
-                      "event_type": "command",
-                      "command": "gamemode creative"
-                    }
+                    "value": "gamemode creative"
                   },
                   {
                     "time": 0.2,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_end run fill 71 60 -25 87 63 -10 minecraft:air"
-                    }
+                    "value": "execute in minecraft:the_end run fill 71 60 -25 87 63 -10 minecraft:air"
                   },
                   {
                     "time": 0.3,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_end run fill 71 59 -25 87 59 -10 minecraft:end_stone"
-                    }
+                    "value": "execute in minecraft:the_end run fill 71 59 -25 87 59 -10 minecraft:end_stone"
                   },
                   {
                     "time": 0.4,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_end run kill @e[type=minecraft:pig]"
-                    }
+                    "value": "execute in minecraft:the_end run kill @e[type=minecraft:pig]"
                   },
                   {
                     "time": 0.5,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_end run summon minecraft:pig 78 61 -21 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:the_end run summon minecraft:pig 78 61 -21 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
                   },
                   {
                     "time": 0.6,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_end run summon minecraft:pig 80 61 -21 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:the_end run summon minecraft:pig 80 61 -21 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
                   },
                   {
                     "time": 0.7,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_end run summon minecraft:pig 78 61 -19 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:the_end run summon minecraft:pig 78 61 -19 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
                   },
                   {
                     "time": 0.8,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_end run summon minecraft:pig 80 61 -19 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:the_end run summon minecraft:pig 80 61 -19 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
                   },
                   {
                     "time": 0.9,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_nether run fill -8 69 -2 8 71 14 minecraft:air"
-                    }
+                    "value": "execute in minecraft:the_nether run fill -8 69 -2 8 71 14 minecraft:air"
                   },
                   {
                     "time": 1.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_nether run fill -8 68 -2 8 68 14 minecraft:netherrack"
-                    }
+                    "value": "execute in minecraft:the_nether run fill -8 68 -2 8 68 14 minecraft:netherrack"
                   },
                   {
                     "time": 1.1,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_nether run kill @e[type=minecraft:pig]"
-                    }
+                    "value": "execute in minecraft:the_nether run kill @e[type=minecraft:pig]"
                   },
                   {
                     "time": 1.2,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_nether run summon minecraft:pig -1 70 5 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:the_nether run summon minecraft:pig -1 70 5 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
                   },
                   {
                     "time": 1.3,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_nether run summon minecraft:pig 1 70 5 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:the_nether run summon minecraft:pig 1 70 5 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
                   },
                   {
                     "time": 1.4,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_nether run summon minecraft:pig -1 70 7 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:the_nether run summon minecraft:pig -1 70 7 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
                   },
                   {
                     "time": 1.5,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_nether run summon minecraft:pig 1 70 7 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
-                    }
+                    "value": "execute in minecraft:the_nether run summon minecraft:pig 1 70 7 {NoAI:0b,PersistenceRequired:1b,Invulnerable:1b,Silent:1b}"
                   },
                   {
                     "time": 1.6,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [h10-liveness] start: 4 pigs in the_end (top-left) + 4 pigs in the_nether (top-right), cameras fixed 20s"
-                    }
+                    "value": "say [h10-liveness] start: 4 pigs in the_end (top-left) + 4 pigs in the_nether (top-right), cameras fixed 20s"
                   },
                   {
                     "time": 10.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [h10-liveness] t=10s: pigs must still be moving (no frozen poses)"
-                    }
+                    "value": "say [h10-liveness] t=10s: pigs must still be moving (no frozen poses)"
                   },
                   {
                     "time": 19.9,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [h10-liveness] done: check [camera-view] entity / client-tick lines"
-                    }
+                    "value": "say [h10-liveness] done: check [camera-view] entity / client-tick lines"
                   }
                 ]
               }

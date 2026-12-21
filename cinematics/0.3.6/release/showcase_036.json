@@ -2567,24 +2567,18 @@
         ]
       },
       {
-        "type": "event",
+        "type": "EVENT",
         "clips": [
           {
             "start_time": 0,
             "duration": 0.01,
             "id": "c12_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "/weather clear && /time set 1000"
-                    }
+                    "value": "/weather clear && /time set 1000"
                   }
                 ]
               }
@@ -2595,17 +2589,11 @@
             "duration": 0.01,
             "id": "c12_2",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "/weather rain && /time set 12000"
-                    }
+                    "value": "/weather rain && /time set 12000"
                   }
                 ]
               }
@@ -2616,17 +2604,11 @@
             "duration": 0.01,
             "id": "c12_3",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "/weather clear"
-                    }
+                    "value": "/weather clear"
                   }
                 ]
               }
@@ -2637,17 +2619,11 @@
             "duration": 0.01,
             "id": "c12_4",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "/time set 1000"
-                    }
+                    "value": "/time set 1000"
                   }
                 ]
               }

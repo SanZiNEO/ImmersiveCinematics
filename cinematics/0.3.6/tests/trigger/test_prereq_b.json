@@ -92,17 +92,11 @@
             "duration": 6,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "give @p minecraft:wheat 3 && say [下一步] 用小麦合成面包，触发 test_prereq_c"
-                    }
+                    "value": "give @p minecraft:wheat 3 && say [下一步] 用小麦合成面包，触发 test_prereq_c"
                   }
                 ]
               }

@@ -239,31 +239,19 @@
             "duration": 20,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 多lane：0-10s 只有 A(-300) 单 lane"
-                    }
+                    "value": "say [相机中心] 多lane：0-10s 只有 A(-300) 单 lane"
                   },
                   {
                     "time": 10.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 双lane 窗口：A#0(-300) + B#1(+300)，顶层 B 写全局相机，共享 ViewArea 跟 B"
-                    }
+                    "value": "say [相机中心] 双lane 窗口：A#0(-300) + B#1(+300)，顶层 B 写全局相机，共享 ViewArea 跟 B"
                   },
                   {
                     "time": 20.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 结束：perLane 应见 #0/#1；顶层跳转后 uncompiled 2s 内归零；下层 A 的 total≈0 属 C4 边界"
-                    }
+                    "value": "say [相机中心] 结束：perLane 应见 #0/#1；顶层跳转后 uncompiled 2s 内归零；下层 A 的 total≈0 属 C4 边界"
                   }
                 ]
               }

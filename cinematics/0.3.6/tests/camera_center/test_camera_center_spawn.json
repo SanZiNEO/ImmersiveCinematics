@@ -165,45 +165,27 @@
             "duration": 60,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "time set midnight && gamerule doMobSpawning true && difficulty normal && kill @e[type=!player]"
-                    }
+                    "value": "time set midnight && gamerule doMobSpawning true && difficulty normal && kill @e[type=!player]"
                   },
                   {
                     "time": 5.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 刷怪门：相机离玩家约 200 格，等服务端按相机中心刷怪"
-                    }
+                    "value": "say [相机中心] 刷怪门：相机离玩家约 200 格，等服务端按相机中心刷怪"
                   },
                   {
                     "time": 20.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 20s：日志应出现 gateHit>0 / attempts>0 / spawned>0"
-                    }
+                    "value": "say [相机中心] 20s：日志应出现 gateHit>0 / attempts>0 / spawned>0"
                   },
                   {
                     "time": 40.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 40s：spawned 应持续增长；localCapReject 只应少量"
-                    }
+                    "value": "say [相机中心] 40s：spawned 应持续增长；localCapReject 只应少量"
                   },
                   {
                     "time": 60.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 结束：对账 pairSeen 与客户端 total/r128（差值应落在 distOut/uncompiled/frustumOut）"
-                    }
+                    "value": "say [相机中心] 结束：对账 pairSeen 与客户端 total/r128（差值应落在 distOut/uncompiled/frustumOut）"
                   }
                 ]
               }

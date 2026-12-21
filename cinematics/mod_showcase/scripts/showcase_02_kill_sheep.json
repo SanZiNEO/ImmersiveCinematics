@@ -432,17 +432,11 @@
             "duration": 0.5,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "weather thunder"
-                    }
+                    "value": "weather thunder"
                   }
                 ]
               }
@@ -453,38 +447,23 @@
             "duration": 3,
             "id": "c3_2",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:lightning_bolt ~5 ~ ~"
-                    }
+                    "value": "summon minecraft:lightning_bolt ~5 ~ ~"
                   },
                   {
                     "time": 0.8,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:lightning_bolt ~-4 ~ ~3"
-                    }
+                    "value": "summon minecraft:lightning_bolt ~-4 ~ ~3"
                   },
                   {
                     "time": 1.6,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:lightning_bolt ~2 ~ ~-5"
-                    }
+                    "value": "summon minecraft:lightning_bolt ~2 ~ ~-5"
                   },
                   {
                     "time": 2.4,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:lightning_bolt ~ ~ ~"
-                    }
+                    "value": "summon minecraft:lightning_bolt ~ ~ ~"
                   }
                 ]
               }
@@ -495,17 +474,11 @@
             "duration": 0.5,
             "id": "c3_3",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "weather clear"
-                    }
+                    "value": "weather clear"
                   }
                 ]
               }
@@ -516,17 +489,11 @@
             "duration": 0.5,
             "id": "c3_4",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "locate structure minecraft:village_plains"
-                    }
+                    "value": "locate structure minecraft:village_plains"
                   }
                 ]
               }

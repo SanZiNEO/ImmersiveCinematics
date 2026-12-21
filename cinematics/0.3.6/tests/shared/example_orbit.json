@@ -2073,108 +2073,63 @@
             "duration": 205,
             "id": "c5_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "time set 10000"
-                    }
+                    "value": "time set 10000"
                   },
                   {
                     "time": 2.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "title @a times 20 100 30"
-                    }
+                    "value": "title @a times 20 100 30"
                   },
                   {
                     "time": 3.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "title @a title §l第二圆舞曲"
-                    }
+                    "value": "title @a title §l第二圆舞曲"
                   },
                   {
                     "time": 5.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "title @a subtitle §7肖斯塔科维奇 · 爵士组曲第二号"
-                    }
+                    "value": "title @a subtitle §7肖斯塔科维奇 · 爵士组曲第二号"
                   },
                   {
                     "time": 60.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "time set 12000"
-                    }
+                    "value": "time set 12000"
                   },
                   {
                     "time": 61.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "weather rain"
-                    }
+                    "value": "weather rain"
                   },
                   {
                     "time": 63.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "title @a times 10 60 20"
-                    }
+                    "value": "title @a times 10 60 20"
                   },
                   {
                     "time": 64.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "title @a title §l旋转的舞步"
-                    }
+                    "value": "title @a title §l旋转的舞步"
                   },
                   {
                     "time": 110.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "weather clear"
-                    }
+                    "value": "weather clear"
                   },
                   {
                     "time": 155.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "title @a times 10 60 20"
-                    }
+                    "value": "title @a times 10 60 20"
                   },
                   {
                     "time": 156.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "title @a title §l华彩"
-                    }
+                    "value": "title @a title §l华彩"
                   },
                   {
                     "time": 196.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "title @a times 20 100 30"
-                    }
+                    "value": "title @a times 20 100 30"
                   },
                   {
                     "time": 197.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "title @a title §l谢谢观看"
-                    }
+                    "value": "title @a title §l谢谢观看"
                   },
                   {
                     "time": 199.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "title @a subtitle §7第二圆舞曲 · 完"
-                    }
+                    "value": "title @a subtitle §7第二圆舞曲 · 完"
                   }
                 ]
               }

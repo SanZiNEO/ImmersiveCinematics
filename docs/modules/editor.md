@@ -5,7 +5,7 @@
 # editor（编辑器：宿主 + 独立桌面 WebUI + 可选游戏内载体）
 
 对应路径：
-- 宿主与协议：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/editor/`（`shared/` 传输无关路由，`webui/` WebSocket 服务与预览流，`ingame/` 仅保留包说明）
+- 宿主与协议：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/editor/`（`shared/` 传输无关路由，`webui/` WebSocket 服务与预览流，`ingame/` 仅保留包说明）
 - 对外合同：`api/src/main/java/com/immersivecinematics/immersive_cinematics/api/editor/`
 - 桌面前端：独立仓库 `ImmersiveCinematicsEditor`（Electron + Vue 3，不打包进 mod）
 - 游戏内载体：独立附属模组，经 `EditorCarrier` / `EditorHostApi` 接入

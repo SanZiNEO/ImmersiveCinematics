@@ -5,7 +5,7 @@
 # core（入口与配置）
 
 对应路径：
-- 模组入口与配置：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/`（`ImmersiveCinematics.java`、`Config.java`）
+- 模组入口与配置：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/`（`ImmersiveCinematics.java`、`Config.java`）
 - 加载器入口：`targets/forge-1.20.1/src/main/java/.../forge/`、`targets/fabric-1.20.1/src/main/java/.../fabric/`
 - 纯核心：`api/`、`core/`（由 target 的 `sourceSets` 挂接编译）
 

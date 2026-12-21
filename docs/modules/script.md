@@ -6,7 +6,7 @@
 
 对应路径：
 - 纯模型、Schema 与校验：`core/src/main/java/com/immersivecinematics/immersive_cinematics/script/`（`object/`、`schema/`、`rule/`、`path/`、`identity/`、`execution/`、`event/`、`track/`）
-- 运行时与轨道播放器：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/script/`（含 `execution/`、`rule/runtime/`、`schema/SchemaExporter`）
+- 运行时与轨道播放器：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/script/`（含 `execution/`、`rule/runtime/`、`schema/SchemaExporter`）
 
 ## 一、格式与解析
 

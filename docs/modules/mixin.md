@@ -5,7 +5,7 @@
 # mixin（注入层）
 
 对应路径：
-- 共享注入：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/mixin/`（声明于 `runtimes/mc-1.20-1.21/src/main/resources/immersive_cinematics.mixins.json`）
+- 共享注入：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/mixin/`（声明于 `runtimes/mc-1.20.1/src/main/resources/immersive_cinematics.mixins.json`）；`1.21.1` 对应 `runtimes/mc-1.21.1/` 同路径（迁移状态见下行）
 - 加载器注入：`targets/forge-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/forge/mixin/`、`targets/fabric-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/fabric/mixin/`
 
 功能树：
@@ -19,7 +19,10 @@
   - ⚠️ 捕获点依赖 `Gui.render`：该调用未执行时就没有捕获回调；F1 隐藏 HUD 且没有打开 Screen 是源码注释指出的受限场景。当前没有录像导出入口，不能将此限制描述为已有导出器会补帧或校验兜底；本轮未做该场景实机验收。
   - ✅ roll 不由 `GameRendererMixin` 注入：lane 的 roll 在 `LaneRenderer.renderLane` 里施加到该 lane 自己的 `PoseStack`（绕相机视线轴，roll>0 = 屏幕空间顺时针）；本 mixin 只保留 lane 相机 `getMainCamera` 覆盖、帧首驱动、FOV / 手持物 / 视角摆动等钩子（`GameRendererMixin`、`LaneRenderer`）
   - ✅ 画面扭曲抑制（反胃/传送门旋转）不在此包：由 `CinematicController` 按 `screen_effects` 层判定，在脚本 apply/revert 时临时修改原版 `screenEffectScale` 实现（`CinematicController`）
-  - ✅ `LevelRendererMixin`（注入 `LevelRenderer`）：把 `setupRender` 中玩家坐标局部变量替换为**本帧最上层 lane 的相机位置**（无活跃 lane 时用玩家坐标），使可见/待建渲染区块跟随相机；同一挂点按本 pass 的相机判定遮挡剔除——lane pass 的相机在实心方块内则本 pass 关掉遮挡剪枝（`LevelRendererMixin`）
+  - ✅ `LevelRendererVanillaMixin`（注入 `LevelRenderer.setupRender`）：把 `setupRender` 中玩家坐标局部变量替换为**本帧视图中心**——lane pass 用本 lane 相机，非 lane pass 取合成顺序末位且不跨维度的 lane 相机；无 lane / 跨维度 lane 时回落到玩家坐标。检测到 Sodium / Rubidium / Embeddium 时由 MixinPlugin 跳过它，改走优化模组基于 `Camera`/`Frustum` 的路径（`LevelRendererVanillaMixin`、`ImmersiveCinematicsMixinPlugin`）
+  - ✅ `LevelRendererMixin`（注入 `LevelRenderer`）：lane 描边屏蔽、lane pass 清屏 alpha、天空/云/天气/实体内容开关，以及按本 pass 相机是否在实心方块内重定向 `setupRender` 的 `isSpectator()` 参数，关闭该 pass 的遮挡剪枝（`LevelRendererMixin`）
+  - ✅ `LaneCullStateMixin`（注入 `LevelRenderer`）：1.20.1 中把单份剔除字段（候选集/可见集合/编译队列/门闩/相机移动判定/透明排序基准）在 lane pass 前后换入换出，使每条 lane 有独立剔除状态而共享区块网格（`LaneCullStateMixin`、`LaneCullSlots`、`LaneCullSlot`）；1.21.1 迁移阶段该 mixin 降为原版 no-op 的 `LaneCullBridge` 实现，per-lane 剔除与光影状态隔离待后续迁移
+  - ✅ `LaneRendererMixin`（注入 `GameRenderer.renderLevel` RETURN）：在主世界渲染之后、原版后处理与 GUI 之前触发 `LaneRenderer.INSTANCE.render(...)` 做 lane 合成；`GameRendererMixin` 负责帧首驱动、帧尾捕获/诊断、master 调色挂点与各渲染钩子（`LaneRendererMixin`、`GameRendererMixin`）
 - **HUD 画面层控制（不在本包）**
   - ✅ HUD 由**整帧接管 + 白名单重画**实现：Forge 在 `RenderGuiEvent.Pre` 取消整帧后按 `GuiOverlayManager` 逐层重画（`ForgeClientEvents`），Fabric 由 `FabricGuiTakeoverMixin` 取消 `Gui.render` 并在同一帧重画；本包不再有 HUD 逐层抑制的注入
   - ✅ 隐藏判定统一：`CinematicController.isLayerHidden(layerName, categoryKey)` —— 先查 `screen_layers[layerName]`，再查 `screen_layers[categoryKey]`，未声明回落派生值 `hudAllHidden`；**仅判断当前是否处于电影播放状态，不要求存在活跃 CAMERA clip**

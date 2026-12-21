@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.immersivecinematics.immersive_cinematics.fabric.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "immersive_cinematics.refmap.json",
+  "mixins": [
+    "PlayerAdvancementsMixin",
+    "ResultSlotMixin",
+    "ItemEntityMixin",
+    "PlayerMixin",
+    "MinecraftServerMixin"
+  ],
+  "client": [
+    "SoundEngineMixin",
+    "FabricGuiTakeoverMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

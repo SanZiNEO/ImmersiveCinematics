@@ -92,17 +92,11 @@
             "duration": 6,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [下一步] 待在出生点 ±50 区域即可，触发 test_trigger_location"
-                    }
+                    "value": "say [下一步] 待在出生点 ±50 区域即可，触发 test_trigger_location"
                   }
                 ]
               }

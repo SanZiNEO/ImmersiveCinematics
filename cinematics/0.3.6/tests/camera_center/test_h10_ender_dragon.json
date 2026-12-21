@@ -181,52 +181,31 @@
             "duration": 20,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:overworld run tp @s 0 80 0"
-                    }
+                    "value": "execute in minecraft:overworld run tp @s 0 80 0"
                   },
                   {
                     "time": 0.1,
-                    "value": {
-                      "event_type": "command",
-                      "command": "gamemode creative"
-                    }
+                    "value": "gamemode creative"
                   },
                   {
                     "time": 0.2,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_end run kill @e[type=minecraft:ender_dragon]"
-                    }
+                    "value": "execute in minecraft:the_end run kill @e[type=minecraft:ender_dragon]"
                   },
                   {
                     "time": 0.3,
-                    "value": {
-                      "event_type": "command",
-                      "command": "execute in minecraft:the_end run summon minecraft:ender_dragon 0 80 0 {PersistenceRequired:1b}"
-                    }
+                    "value": "execute in minecraft:the_end run summon minecraft:ender_dragon 0 80 0 {PersistenceRequired:1b}"
                   },
                   {
                     "time": 0.5,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [h10-dragon] summoned ender_dragon at (0,80,0); camera fixed at (0,80,-45) for 20s"
-                    }
+                    "value": "say [h10-dragon] summoned ender_dragon at (0,80,0); camera fixed at (0,80,-45) for 20s"
                   },
                   {
                     "time": 19.5,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [h10-dragon] done: dragon must have moved continuously (body + parts)"
-                    }
+                    "value": "say [h10-dragon] done: dragon must have moved continuously (body + parts)"
                   }
                 ]
               }

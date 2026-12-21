@@ -6,8 +6,8 @@
 
 对应路径：
 - 纯数据与门控：`core/src/main/java/com/immersivecinematics/immersive_cinematics/trigger/server/`（`continuity/`、`fact/`）
-- 引擎与求值：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/trigger/server/`（`evaluator/`、`prereq/`、`action/`）
-- 客户端回执：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/trigger/client/`
+- 引擎与求值：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/trigger/server/`（`evaluator/`、`prereq/`、`action/`）
+- 客户端回执：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/trigger/client/`
 
 ## 触发器身份、连续语义与事实层
 

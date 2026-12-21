@@ -92,17 +92,11 @@
             "duration": 12,
             "id": "c2_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:sheep ~ ~2 ~"
-                    }
+                    "value": "summon minecraft:sheep ~ ~2 ~"
                   }
                 ]
               }

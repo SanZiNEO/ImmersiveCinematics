@@ -112,7 +112,7 @@ LUT 是 master 级处理，只写在 **ADJUST 轨道**的片段上，作用于�
 2. **文件形式**：只接受 `.cube`（扩展名大小写不敏感）；文件名不能含路径分隔符（`/`、`\`、`:`），只能放在 `resource/` 下，不存在路径穿越。
 3. **只动 RGB**：调色只作用于颜色通道，alpha 直通。透明度由合成层的 `opacity` 管理，和 LUT 无关。
 4. **不影响 GUI**：LUT 作用于世界画面（master 级，合成之后、GUI 之前）；黑边、字幕、跳过提示等 GUI 层内容不会被套色。
-5. **解析实现**：纯解析在 `core/src/main/java/com/immersivecinematics/immersive_cinematics/script/CubeLut.java`，运行时加载与缓存由 `runtimes/mc-1.20-1.21/.../script/CubeLutLoader.java` 负责；F3+T 资源重载会清空解析缓存。
+5. **解析实现**：纯解析在 `core/src/main/java/com/immersivecinematics/immersive_cinematics/script/CubeLut.java`，运行时加载与缓存由 `runtimes/mc-1.20.1/.../script/CubeLutLoader.java` 负责；F3+T 资源重载会清空解析缓存。
 
 ---
 

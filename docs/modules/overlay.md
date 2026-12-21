@@ -6,8 +6,8 @@
 
 对应路径：
 - 纯几何：`core/src/main/java/com/immersivecinematics/immersive_cinematics/overlay/`（`CanvasTransform`、`ImageGeometry`）
-- 运行时层：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/overlay/`
-- 视频层：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/media/video/`
+- 运行时层：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/overlay/`
+- 视频层：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/media/video/`
 
 功能树：
 

@@ -6,7 +6,7 @@
 
 对应路径：
 - 纯工具：`core/src/main/java/com/immersivecinematics/immersive_cinematics/util/`（`MathUtil`、`Clock`、`GameClock`、`PreviewClock`、`ErrorLog`、`AudioConstants`）
-- 运行时工具：`runtimes/mc-1.20-1.21/src/main/java/com/immersivecinematics/immersive_cinematics/util/`（`ResourcePath`、`LangResources`、`TextureLoader`、`GifAnimation`、`StructureLocator`、`BlockLocator`、`FatalErrors` 等）
+- 运行时工具：`runtimes/mc-1.20.1/src/main/java/com/immersivecinematics/immersive_cinematics/util/`（`ResourcePath`、`LangResources`、`TextureLoader`、`GifAnimation`、`StructureLocator`、`BlockLocator`、`FatalErrors` 等）
 
 功能树：
 

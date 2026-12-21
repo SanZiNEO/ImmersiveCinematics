@@ -165,52 +165,31 @@
             "duration": 20,
             "id": "c3_1",
             "objects": {
-              "event_type": {
-                "value": "command"
-              },
-              "event": {
+              "command": {
                 "keyframes": [
                   {
                     "time": 0.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "time set midnight && gamerule doMobSpawning false && kill @e[type=!player]"
-                    }
+                    "value": "time set midnight && gamerule doMobSpawning false && kill @e[type=!player]"
                   },
                   {
                     "time": 1.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "summon minecraft:zombie ~-200 ~ ~-6 {NoAI:1b,PersistenceRequired:1b} && summon minecraft:chicken ~-200 ~ ~0 {NoAI:1b,PersistenceRequired:1b} && summon minecraft:ghast ~-200 ~ ~6 {NoAI:1b,PersistenceRequired:1b}"
-                    }
+                    "value": "summon minecraft:zombie ~-200 ~ ~-6 {NoAI:1b,PersistenceRequired:1b} && summon minecraft:chicken ~-200 ~ ~0 {NoAI:1b,PersistenceRequired:1b} && summon minecraft:ghast ~-200 ~ ~6 {NoAI:1b,PersistenceRequired:1b}"
                   },
                   {
                     "time": 3.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 半径分项：相机在玩家西侧 100 格，朝西看向召唤点（僵尸/鸡/恶魂距相机约 100 格）"
-                    }
+                    "value": "say [相机中心] 半径分项：相机在玩家西侧 100 格，朝西看向召唤点（僵尸/鸡/恶魂距相机约 100 格）"
                   },
                   {
                     "time": 10.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 10s：r128=3；RD10 下 distOut 应为 2（僵尸/鸡），恶魂可见"
-                    }
+                    "value": "say [相机中心] 10s：r128=3；RD10 下 distOut 应为 2（僵尸/鸡），恶魂可见"
                   },
                   {
                     "time": 19.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "gamerule doMobSpawning true"
-                    }
+                    "value": "gamerule doMobSpawning true"
                   },
                   {
                     "time": 20.0,
-                    "value": {
-                      "event_type": "command",
-                      "command": "say [相机中心] 结束：distSample 上限应≈84/40/320；pairSeen 应含全部 3 只"
-                    }
+                    "value": "say [相机中心] 结束：distSample 上限应≈84/40/320；pairSeen 应含全部 3 只"
                   }
                 ]
               }
