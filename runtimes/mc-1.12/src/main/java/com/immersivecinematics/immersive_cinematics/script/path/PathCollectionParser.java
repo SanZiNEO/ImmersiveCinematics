@@ -21,6 +21,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -97,7 +98,7 @@ public final class PathCollectionParser {
             throw new ScriptParseException(path, "需要数组（路径集合；缺省 = 无路径）");
         }
         JsonArray array = element.getAsJsonArray();
-        if (array.isEmpty()) return PathCollection.EMPTY;
+        if (array.size() == 0) return PathCollection.EMPTY;
 
         Set<String> ids = new LinkedHashSet<>();
         IdentityHashMap<Clip, List<float[]>> endpointPairs = new IdentityHashMap<>();
@@ -207,7 +208,7 @@ public final class PathCollectionParser {
             throw new ScriptParseException(path, "需要数组（x / y / z 的子集；缺省 = 三轴）");
         }
         JsonArray array = element.getAsJsonArray();
-        if (array.isEmpty()) {
+        if (array.size() == 0) {
             throw new ScriptParseException(path, "至少需要一项（x / y / z）");
         }
         boolean x = false;
@@ -261,7 +262,8 @@ public final class PathCollectionParser {
         }
         String type = typeElement.getAsString();
         if (LINE_TYPE.equals(type)) {
-            for (String key : geometry.keySet()) {
+            for (Map.Entry<String, JsonElement> entry : geometry.entrySet()) {
+                String key = entry.getKey();
                 if (!"type".equals(key)) {
                     throw new ScriptParseException(path + "." + key, "未知参数（line 只接受 type）");
                 }
@@ -433,7 +435,8 @@ public final class PathCollectionParser {
 
     private static void rejectUnknownKeys(JsonObject obj, String path, List<String> allowed)
             throws ScriptParseException {
-        for (String key : obj.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
+            String key = entry.getKey();
             if (!allowed.contains(key)) {
                 throw new ScriptParseException(path + "." + key,
                         "未知键（允许: " + String.join(", ", allowed) + "）");
