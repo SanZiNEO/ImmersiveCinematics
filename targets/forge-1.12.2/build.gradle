@@ -1,0 +1,187 @@
+buildscript {
+    repositories {
+        maven {
+            name = 'Forge'
+            url = 'https://maven.minecraftforge.net/'
+        }
+        maven {
+            name = 'Aliyun'
+            url = 'https://maven.aliyun.com/repository/public'
+        }
+    }
+    dependencies {
+        classpath 'net.minecraftforge.gradle:ForgeGradle:5.1.77'
+    }
+}
+
+apply plugin: 'java'
+apply plugin: 'idea'
+
+// 本机访问 Maven Central 返回 429，会触发反复重试；使用阿里云公共镜像（代理 Central）替代。
+// 仓库在应用 ForgeGradle 前声明，确保解析顺序稳定。
+repositories {
+    maven {
+        name = 'Aliyun'
+        url = 'https://maven.aliyun.com/repository/public'
+    }
+    maven {
+        name = 'Forge'
+        url = 'https://maven.minecraftforge.net/'
+    }
+}
+
+apply plugin: 'net.minecraftforge.gradle'
+
+// ForgeGradle 在 apply 时会追加 Maven Central；本机对该地址返回 429 并反复重试，
+// 统一重定向到阿里云公共镜像（代理 Central）。
+repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+    if (repo.url != null && repo.url.host == 'repo.maven.apache.org') {
+        repo.url = 'https://maven.aliyun.com/repository/public'
+    }
+}
+
+// 共享元信息（version / group / mod_* / license / description）唯一来源：仓库根 gradle.properties。
+// 本 target 的 gradle.properties 只保留加载器与 MC 版本属性，避免双份事实源。
+def sharedProps = new Properties()
+file('../../gradle.properties').withReader('UTF-8') { sharedProps.load(it) }
+
+project.version = sharedProps.getProperty('version')
+project.group = sharedProps.getProperty('group')
+project.description = sharedProps.getProperty('description')
+
+ext.mod_name = sharedProps.getProperty('mod_name')
+ext.mod_author = sharedProps.getProperty('mod_author')
+ext.mod_id = sharedProps.getProperty('mod_id')
+ext.license = sharedProps.getProperty('license')
+
+base {
+    archivesName = "${mod_name}-forge-${minecraft_version}"
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+// @Mod 注解需要编译期常量；由根 gradle.properties 生成，避免第二份版本/名称来源。
+def generatedMetadataDir = file('build/generated/sources/modMetadata/java')
+def generateModMetadata = tasks.register('generateModMetadata') {
+    def outDir = generatedMetadataDir
+    def metadata = [mod_id: mod_id, mod_name: mod_name, version: project.version]
+    inputs.property('metadata', metadata)
+    outputs.dir(outDir)
+    doLast {
+        def packageDir = new File(outDir, 'com/immersivecinematics/immersive_cinematics')
+        packageDir.mkdirs()
+        new File(packageDir, 'ModMetadata.java').text = """package com.immersivecinematics.immersive_cinematics;
+
+public final class ModMetadata {
+    public static final String MOD_ID = "${metadata.mod_id}";
+    public static final String MOD_NAME = "${metadata.mod_name}";
+    public static final String VERSION = "${metadata.version}";
+
+    private ModMetadata() {
+    }
+}
+"""
+    }
+}
+
+// 四层结构：本 target 的加载器入口 + 共享 api / core / runtime 物理源码目录。
+// 1.12.2 runtime 先行挂接；api/core 待主控在降级完成后整合。
+sourceSets {
+    main {
+        java {
+            srcDir generatedMetadataDir
+            srcDir '../../runtimes/mc-1.12/src/main/java'
+        }
+        resources {
+            srcDir '../../runtimes/mc-1.12/src/main/resources'
+        }
+    }
+}
+
+tasks.named('compileJava') {
+    dependsOn generateModMetadata
+}
+
+minecraft {
+    mappings channel: 'stable', version: mappings_version
+
+    runs {
+        client {
+            workingDirectory project.file('run')
+            property 'forge.logging.console.level', 'info'
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                }
+            }
+        }
+    }
+}
+
+configurations {
+    forgeUniversal
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    forgeUniversal "net.minecraftforge:forge:${minecraft_version}-${forge_version}:universal@jar"
+}
+
+// MergeTool 1.0.13 在 1.12.2 合并产物中使用了带 Side.BUKKIT 的错误 Side.class，
+// 导致开发客户端在 FML 注册网络通道时 NPE（MinecraftForge/MergeTool#12）。
+// 开发运行时将官方 universal jar 中的正确 Side.class 放到 classpath 最前。
+def fixedSideDir = file('build/fixed-classes')
+def extractFixedSide = tasks.register('extractFixedSide', Sync) {
+    from({ zipTree(configurations.forgeUniversal.singleFile) }) {
+        include 'net/minecraftforge/fml/relauncher/Side.class'
+    }
+    into fixedSideDir
+}
+
+// ForgeGradle 在 afterEvaluate 才注册 runClient，使用 configureEach 懒配置。
+tasks.withType(JavaExec).configureEach {
+    if (name == 'runClient') {
+        dependsOn extractFixedSide
+        doFirst {
+            classpath = project.files(fixedSideDir) + classpath
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+processResources {
+    def expandProps = [
+            version    : project.version,
+            mod_name   : mod_name,
+            mod_author : mod_author,
+            mod_id     : mod_id,
+            license    : license,
+            description: project.description
+    ]
+
+    filesMatching('mcmod.info') {
+        expand expandProps
+    }
+    inputs.properties(expandProps)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+jar {
+    manifest {
+        attributes([
+                'Specification-Title'   : mod_name,
+                'Specification-Vendor'  : mod_author,
+                'Specification-Version' : project.version,
+                'Implementation-Title'  : mod_name,
+                'Implementation-Version': project.version,
+                'Implementation-Vendor' : mod_author
+        ])
+    }
+    finalizedBy 'reobfJar'
+}

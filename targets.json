@@ -21,7 +21,7 @@
       "task": "build"
     },
     "forge-1.12.2": {
-      "enabled": false,
+      "enabled": true,
       "loader": "forge",
       "mc": "1.12.2",
       "jdk": 8,
