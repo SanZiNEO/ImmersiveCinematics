@@ -29,12 +29,21 @@ java {
 }
 
 // 四层结构：本 target 的加载器入口 + 共享 api / core / runtime 物理源码目录。
+// Iris 编译桩只用于编译主源码，不进入主输出目录；运行时由 mods/ 中的 Iris 提供真实类，
+// 避免 NeoForge 模块层出现 package net.irisshaders... 的包归属冲突。
 sourceSets {
+    irisStubs {
+        java {
+            srcDir '../../runtimes/mc-1.21.1/src/main/java'
+            include 'net/irisshaders/**'
+        }
+    }
     main {
         java {
             srcDir '../../api/src/main/java'
             srcDir '../../core/src/main/java'
             srcDir '../../runtimes/mc-1.21.1/src/main/java'
+            exclude 'net/irisshaders/**'
         }
         resources {
             srcDir '../../runtimes/mc-1.21.1/src/main/resources'
@@ -77,6 +86,8 @@ repositories {
 }
 
 dependencies {
+    irisStubsImplementation 'org.joml:joml:1.10.5'
+    compileOnly sourceSets.irisStubs.output
     compileOnly 'com.google.code.findbugs:jsr305:3.0.1'
 }
 
