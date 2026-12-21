@@ -2,8 +2,11 @@ package com.immersivecinematics.immersive_cinematics.spi;
 
 import com.immersivecinematics.immersive_cinematics.math.ValueDomain;
 
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 模型参数包 — 归一化后的定义参数（缺省已填、越界已钳制、未知已丢弃），由注册表构造后交给工厂。
@@ -22,7 +25,7 @@ public final class ModelParams {
      */
     public ModelParams(ValueDomain domain, Map<String, Object> values) {
         this.domain = domain;
-        this.values = Map.copyOf(values);
+        this.values = Collections.unmodifiableMap(new HashMap<>(Objects.requireNonNull(values, "values")));
     }
 
     /** 本定义的值域。 */
@@ -33,19 +36,19 @@ public final class ModelParams {
     /** 浮点参数；缺失 / 非数字 → {@code fallback}。 */
     public double number(String key, double fallback) {
         Object value = values.get(key);
-        return value instanceof Number n ? n.doubleValue() : fallback;
+        return value instanceof Number ? ((Number) value).doubleValue() : fallback;
     }
 
     /** 单个子模型定义；未配置 / 无效 → null（调用方按恒等 linear 处置）。 */
     public MathModel model(String key) {
         Object value = values.get(key);
-        return value instanceof MathModel m ? m : null;
+        return value instanceof MathModel ? (MathModel) value : null;
     }
 
     /** 子模型数组；未配置 / 无效 → 空列表（= 恒等）。 */
     @SuppressWarnings("unchecked")
     public List<MathModel> modelList(String key) {
         Object value = values.get(key);
-        return value instanceof List<?> list ? (List<MathModel>) list : List.of();
+        return value instanceof List<?> ? (List<MathModel>) value : Collections.<MathModel>emptyList();
     }
 }

@@ -12,5 +12,67 @@ package com.immersivecinematics.immersive_cinematics.selector;
  * @param switchSeconds    切换间隔：扫到不同目标后至少等这么久才真的换过去
  * @param switchSmooth     切换过渡时长（影响稳定性）；{@code 0} = 立即切换
  */
-public record SelectorPolicy(
-        float scanSeconds, boolean switchWhileAlive, float switchSeconds, float switchSmooth) {}
+public final class SelectorPolicy {
+
+    private final float scanSeconds;
+    private final boolean switchWhileAlive;
+    private final float switchSeconds;
+    private final float switchSmooth;
+
+    public SelectorPolicy(
+            float scanSeconds, boolean switchWhileAlive, float switchSeconds, float switchSmooth) {
+        this.scanSeconds = scanSeconds;
+        this.switchWhileAlive = switchWhileAlive;
+        this.switchSeconds = switchSeconds;
+        this.switchSmooth = switchSmooth;
+    }
+
+    public float scanSeconds() {
+        return scanSeconds;
+    }
+
+    public boolean switchWhileAlive() {
+        return switchWhileAlive;
+    }
+
+    public float switchSeconds() {
+        return switchSeconds;
+    }
+
+    public float switchSmooth() {
+        return switchSmooth;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof SelectorPolicy)) {
+            return false;
+        }
+        SelectorPolicy other = (SelectorPolicy) obj;
+        return Float.compare(scanSeconds, other.scanSeconds) == 0
+                && switchWhileAlive == other.switchWhileAlive
+                && Float.compare(switchSeconds, other.switchSeconds) == 0
+                && Float.compare(switchSmooth, other.switchSmooth) == 0;
+    }
+
+    @Override
+    public int hashCode() {
+        int result = 0;
+        result = 31 * result + Float.hashCode(scanSeconds);
+        result = 31 * result + Boolean.hashCode(switchWhileAlive);
+        result = 31 * result + Float.hashCode(switchSeconds);
+        result = 31 * result + Float.hashCode(switchSmooth);
+        return result;
+    }
+
+    @Override
+    public String toString() {
+        return "SelectorPolicy[scanSeconds=" + scanSeconds
+                + ", switchWhileAlive=" + switchWhileAlive
+                + ", switchSeconds=" + switchSeconds
+                + ", switchSmooth=" + switchSmooth + "]";
+    }
+}

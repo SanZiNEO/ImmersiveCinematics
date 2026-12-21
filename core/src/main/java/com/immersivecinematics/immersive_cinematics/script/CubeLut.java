@@ -151,7 +151,7 @@ public final class CubeLut {
             if (lineNo == 1 && !raw.isEmpty() && raw.charAt(0) == '\uFEFF') {
                 raw = raw.substring(1); // 容忍 UTF-8 BOM
             }
-            String line = raw.strip();
+            String line = strip(raw);
             if (line.isEmpty() || line.charAt(0) == '#') {
                 continue;
             }
@@ -352,11 +352,24 @@ public final class CubeLut {
     }
 
     private static String parseTitle(String rest) {
-        String t = rest.strip();
+        String t = strip(rest);
         if (t.length() >= 2 && t.charAt(0) == '"' && t.charAt(t.length() - 1) == '"') {
             return t.substring(1, t.length() - 1);
         }
         return t;
+    }
+
+    /** Java 11 {@code String#strip} 的 Java 8 等价实现（按 {@link Character#isWhitespace(char)} 去首尾空白）。 */
+    private static String strip(String value) {
+        int start = 0;
+        int end = value.length();
+        while (start < end && Character.isWhitespace(value.charAt(start))) {
+            start++;
+        }
+        while (end > start && Character.isWhitespace(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(start, end);
     }
 
     private static String firstToken(String line) {
@@ -591,9 +604,12 @@ public final class CubeLut {
      * @param data      表数据（RGB 交错、红最快、长度 {@code S³×3}；{@code resampled = false} 时即原表）
      * @param resampled 是否重采样过（{@code false} = 直接复用原 3D 表，输入域本就是 {@code [0,1]³}）
      */
-    public record Composed3D(int size, float[] data, boolean resampled) {
+    public static final class Composed3D {
+        private final int size;
+        private final float[] data;
+        private final boolean resampled;
 
-        public Composed3D {
+        public Composed3D(int size, float[] data, boolean resampled) {
             if (size < MIN_SIZE) {
                 throw new IllegalArgumentException("合成表尺寸越界: " + size);
             }
@@ -601,6 +617,49 @@ public final class CubeLut {
                 throw new IllegalArgumentException("合成表数据长度不符: size=" + size
                         + ", length=" + (data == null ? -1 : data.length));
             }
+            this.size = size;
+            this.data = data;
+            this.resampled = resampled;
+        }
+
+        /** 网格边长 S（表为 {@code S×S×S}）。 */
+        public int size() {
+            return size;
+        }
+
+        /** 表数据（RGB 交错、红最快、长度 {@code S³×3}）。 */
+        public float[] data() {
+            return data;
+        }
+
+        /** 是否重采样过（{@code false} = 直接复用原 3D 表）。 */
+        public boolean resampled() {
+            return resampled;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof Composed3D)) {
+                return false;
+            }
+            Composed3D that = (Composed3D) o;
+            return size == that.size && resampled == that.resampled && data == that.data;
+        }
+
+        @Override
+        public int hashCode() {
+            int result = size;
+            result = 31 * result + (data == null ? 0 : System.identityHashCode(data));
+            result = 31 * result + (resampled ? 1 : 0);
+            return result;
+        }
+
+        @Override
+        public String toString() {
+            return "Composed3D[size=" + size + ", data=" + data + ", resampled=" + resampled + "]";
         }
     }
 

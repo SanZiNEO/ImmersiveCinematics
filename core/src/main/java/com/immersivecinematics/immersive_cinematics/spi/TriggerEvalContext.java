@@ -2,6 +2,8 @@ package com.immersivecinematics.immersive_cinematics.spi;
 
 import com.immersivecinematics.immersive_cinematics.trigger.server.continuity.MotionSample;
 
+import java.util.Objects;
+
 /**
  * 一次触发器求值的连续语义上下文：本轮的采样区间 + 时间窗口。
  *
@@ -24,7 +26,41 @@ import com.immersivecinematics.immersive_cinematics.trigger.server.continuity.Mo
  * @param to          当前采样点；{@link #disabled(int)} 时为 null
  * @param windowTicks 事件类子条件的窗口（tick）；0 = 未启用
  */
-public record TriggerEvalContext(int tick, boolean sweep, MotionSample from, MotionSample to, int windowTicks) {
+public final class TriggerEvalContext {
+
+    private final int tick;
+    private final boolean sweep;
+    private final MotionSample from;
+    private final MotionSample to;
+    private final int windowTicks;
+
+    public TriggerEvalContext(int tick, boolean sweep, MotionSample from, MotionSample to, int windowTicks) {
+        this.tick = tick;
+        this.sweep = sweep;
+        this.from = from;
+        this.to = to;
+        this.windowTicks = windowTicks;
+    }
+
+    public int tick() {
+        return tick;
+    }
+
+    public boolean sweep() {
+        return sweep;
+    }
+
+    public MotionSample from() {
+        return from;
+    }
+
+    public MotionSample to() {
+        return to;
+    }
+
+    public int windowTicks() {
+        return windowTicks;
+    }
 
     /** 关闭连续语义的上下文：只走点判定（未声明 {@code continuity} 的旧路径）。 */
     public static TriggerEvalContext disabled(int tick) {
@@ -34,5 +70,38 @@ public record TriggerEvalContext(int tick, boolean sweep, MotionSample from, Mot
     /** 是否可以跑段判定：声明了扫掠且两次采样都在手。 */
     public boolean canSweep() {
         return sweep && from != null && to != null;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof TriggerEvalContext)) {
+            return false;
+        }
+        TriggerEvalContext other = (TriggerEvalContext) obj;
+        return tick == other.tick
+                && sweep == other.sweep
+                && Objects.equals(from, other.from)
+                && Objects.equals(to, other.to)
+                && windowTicks == other.windowTicks;
+    }
+
+    @Override
+    public int hashCode() {
+        int result = 0;
+        result = 31 * result + Integer.hashCode(tick);
+        result = 31 * result + Boolean.hashCode(sweep);
+        result = 31 * result + Objects.hashCode(from);
+        result = 31 * result + Objects.hashCode(to);
+        result = 31 * result + Integer.hashCode(windowTicks);
+        return result;
+    }
+
+    @Override
+    public String toString() {
+        return "TriggerEvalContext[tick=" + tick + ", sweep=" + sweep
+                + ", from=" + from + ", to=" + to + ", windowTicks=" + windowTicks + "]";
     }
 }

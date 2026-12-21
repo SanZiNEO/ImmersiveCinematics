@@ -34,7 +34,55 @@ public final class TriggerEdge {
      * @param entered 本轮是否发生「进入」（上一轮不在区域内 → 本轮在）
      * @param left    本轮是否发生「离开」（上一轮在区域内 → 本轮连离开缓冲都出了）
      */
-    public record Decision(boolean fire, boolean entered, boolean left) {}
+    public static final class Decision {
+        private final boolean fire;
+        private final boolean entered;
+        private final boolean left;
+
+        public Decision(boolean fire, boolean entered, boolean left) {
+            this.fire = fire;
+            this.entered = entered;
+            this.left = left;
+        }
+
+        public boolean fire() {
+            return fire;
+        }
+
+        public boolean entered() {
+            return entered;
+        }
+
+        public boolean left() {
+            return left;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof Decision)) {
+                return false;
+            }
+            Decision other = (Decision) obj;
+            return fire == other.fire && entered == other.entered && left == other.left;
+        }
+
+        @Override
+        public int hashCode() {
+            int result = 0;
+            result = 31 * result + Boolean.hashCode(fire);
+            result = 31 * result + Boolean.hashCode(entered);
+            result = 31 * result + Boolean.hashCode(left);
+            return result;
+        }
+
+        @Override
+        public String toString() {
+            return "Decision[fire=" + fire + ", entered=" + entered + ", left=" + left + "]";
+        }
+    }
 
     /** 上一轮是否在原始区域内（离开缓冲内、原始区域外时保持为真）。 */
     private boolean inside;

@@ -23,7 +23,7 @@ package com.immersivecinematics.immersive_cinematics.script;
  * @param dwellTicks  停留门槛（tick，{@code 0..}{@link #MAX_TICKS}）；0 = 无门槛
  * @param windowTicks 事件类子条件的窗口（tick，{@code 0..}{@link #MAX_TICKS}）；0 = 不启用
  */
-public record ContinuitySpec(boolean sweep, int dwellTicks, int windowTicks) {
+public final class ContinuitySpec {
 
     /** 未声明 {@code continuity}：关闭扫掠、无停留门槛、无窗口。 */
     public static final ContinuitySpec DEFAULT = new ContinuitySpec(false, 0, 0);
@@ -31,8 +31,57 @@ public record ContinuitySpec(boolean sweep, int dwellTicks, int windowTicks) {
     /** 连续语义相关 tick 值的上限（{@code dwell} / {@code window} 同口径）。 */
     public static final int MAX_TICKS = 1200;
 
+    private final boolean sweep;
+    private final int dwellTicks;
+    private final int windowTicks;
+
+    public ContinuitySpec(boolean sweep, int dwellTicks, int windowTicks) {
+        this.sweep = sweep;
+        this.dwellTicks = dwellTicks;
+        this.windowTicks = windowTicks;
+    }
+
+    public boolean sweep() {
+        return sweep;
+    }
+
+    public int dwellTicks() {
+        return dwellTicks;
+    }
+
+    public int windowTicks() {
+        return windowTicks;
+    }
+
     /** 是否等价于 {@link #DEFAULT}（引擎据此走旧快速路径）。 */
     public boolean isDefault() {
         return !sweep && dwellTicks == 0 && windowTicks == 0;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof ContinuitySpec)) {
+            return false;
+        }
+        ContinuitySpec other = (ContinuitySpec) obj;
+        return sweep == other.sweep && dwellTicks == other.dwellTicks && windowTicks == other.windowTicks;
+    }
+
+    @Override
+    public int hashCode() {
+        int result = 0;
+        result = 31 * result + Boolean.hashCode(sweep);
+        result = 31 * result + Integer.hashCode(dwellTicks);
+        result = 31 * result + Integer.hashCode(windowTicks);
+        return result;
+    }
+
+    @Override
+    public String toString() {
+        return "ContinuitySpec[sweep=" + sweep
+                + ", dwellTicks=" + dwellTicks + ", windowTicks=" + windowTicks + "]";
     }
 }

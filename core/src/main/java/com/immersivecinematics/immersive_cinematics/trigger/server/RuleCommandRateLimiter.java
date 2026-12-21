@@ -5,6 +5,7 @@ import com.immersivecinematics.immersive_cinematics.util.Clock;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -106,7 +107,48 @@ public final class RuleCommandRateLimiter {
         }
     }
 
-    private record Key(UUID player, String instanceId) {}
+    private static final class Key {
+        private final UUID player;
+        private final String instanceId;
+
+        private Key(UUID player, String instanceId) {
+            this.player = player;
+            this.instanceId = instanceId;
+        }
+
+        private UUID player() {
+            return player;
+        }
+
+        private String instanceId() {
+            return instanceId;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof Key)) {
+                return false;
+            }
+            Key other = (Key) obj;
+            return Objects.equals(player, other.player) && Objects.equals(instanceId, other.instanceId);
+        }
+
+        @Override
+        public int hashCode() {
+            int result = 0;
+            result = 31 * result + Objects.hashCode(player);
+            result = 31 * result + Objects.hashCode(instanceId);
+            return result;
+        }
+
+        @Override
+        public String toString() {
+            return "Key[player=" + player + ", instanceId=" + instanceId + "]";
+        }
+    }
 
     private static final class Bucket {
         double tokens;

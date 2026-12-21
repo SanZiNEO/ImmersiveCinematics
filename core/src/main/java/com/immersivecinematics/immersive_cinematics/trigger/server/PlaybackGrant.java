@@ -1,6 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.trigger.server;
 
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -20,11 +21,64 @@ import java.util.UUID;
  * @param targets     目标玩家 UUID 集合
  * @param createdTick 创建时的服务端 tick（诊断用）
  */
-public record PlaybackGrant(String scriptId, String instanceId, Set<UUID> targets, int createdTick) {
+public final class PlaybackGrant {
 
-    public PlaybackGrant {
-        scriptId = scriptId == null ? "" : scriptId;
-        instanceId = instanceId == null ? "" : instanceId;
-        targets = targets == null ? new HashSet<>() : new HashSet<>(targets);
+    private final String scriptId;
+    private final String instanceId;
+    private final Set<UUID> targets;
+    private final int createdTick;
+
+    public PlaybackGrant(String scriptId, String instanceId, Set<UUID> targets, int createdTick) {
+        this.scriptId = scriptId == null ? "" : scriptId;
+        this.instanceId = instanceId == null ? "" : instanceId;
+        this.targets = targets == null ? new HashSet<UUID>() : new HashSet<UUID>(targets);
+        this.createdTick = createdTick;
+    }
+
+    public String scriptId() {
+        return scriptId;
+    }
+
+    public String instanceId() {
+        return instanceId;
+    }
+
+    public Set<UUID> targets() {
+        return targets;
+    }
+
+    public int createdTick() {
+        return createdTick;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof PlaybackGrant)) {
+            return false;
+        }
+        PlaybackGrant other = (PlaybackGrant) obj;
+        return createdTick == other.createdTick
+                && Objects.equals(scriptId, other.scriptId)
+                && Objects.equals(instanceId, other.instanceId)
+                && Objects.equals(targets, other.targets);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = 0;
+        result = 31 * result + Objects.hashCode(scriptId);
+        result = 31 * result + Objects.hashCode(instanceId);
+        result = 31 * result + Objects.hashCode(targets);
+        result = 31 * result + Integer.hashCode(createdTick);
+        return result;
+    }
+
+    @Override
+    public String toString() {
+        return "PlaybackGrant[scriptId=" + scriptId + ", instanceId=" + instanceId
+                + ", targets=" + targets + ", createdTick=" + createdTick + "]";
     }
 }

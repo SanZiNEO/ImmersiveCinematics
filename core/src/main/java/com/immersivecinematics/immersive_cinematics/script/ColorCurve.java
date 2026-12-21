@@ -15,7 +15,48 @@ import java.util.List;
 public final class ColorCurve {
 
     /** 一个控制点（{@code x} 严格递增、{@code x} / {@code y} 各 0~1）。 */
-    public record Point(float x, float y) {}
+    public static final class Point {
+        private final float x;
+        private final float y;
+
+        public Point(float x, float y) {
+            this.x = x;
+            this.y = y;
+        }
+
+        public float x() {
+            return x;
+        }
+
+        public float y() {
+            return y;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof Point)) {
+                return false;
+            }
+            Point other = (Point) obj;
+            return Float.compare(x, other.x) == 0 && Float.compare(y, other.y) == 0;
+        }
+
+        @Override
+        public int hashCode() {
+            int result = 0;
+            result = 31 * result + Float.hashCode(x);
+            result = 31 * result + Float.hashCode(y);
+            return result;
+        }
+
+        @Override
+        public String toString() {
+            return "Point[x=" + x + ", y=" + y + "]";
+        }
+    }
 
     /** LUT 采样点数（= 渲染侧 256×1 曲线纹理的宽度；{@code lut[i]} 对应 {@code x = i / (LUT_SIZE - 1)}）。 */
     public static final int LUT_SIZE = 256;

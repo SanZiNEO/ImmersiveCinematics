@@ -30,13 +30,20 @@ public enum FactResult {
         if (reason == null) {
             return NONE;
         }
-        return switch (reason) {
-            case FINISHED -> FINISHED;
-            case STOPPED -> STOPPED;
-            case INTERRUPTED -> INTERRUPTED;
-            case SKIPPED -> SKIPPED;
-            case FORCE_QUIT -> FORCE_QUIT;
-        };
+        switch (reason) {
+            case FINISHED:
+                return FINISHED;
+            case STOPPED:
+                return STOPPED;
+            case INTERRUPTED:
+                return INTERRUPTED;
+            case SKIPPED:
+                return SKIPPED;
+            case FORCE_QUIT:
+                return FORCE_QUIT;
+            default:
+                throw new IllegalStateException("未知退出原因: " + reason);
+        }
     }
 
     /** 按字符串查结果（大小写不敏感）；未知或空返回 {@link #NONE}。 */

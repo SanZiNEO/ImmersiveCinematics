@@ -2,6 +2,7 @@ package com.immersivecinematics.immersive_cinematics.trigger.server.fact;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -181,7 +182,9 @@ public final class PlayerFacts {
     /** 该类型保留集的只读快照（append 顺序，最旧在前）。 */
     public List<Fact> retained(FactType type) {
         TypeFacts typeFacts = types.get(type);
-        return typeFacts == null ? List.of() : List.copyOf(typeFacts.retained);
+        return typeFacts == null
+                ? Collections.<Fact>emptyList()
+                : Collections.unmodifiableList(new ArrayList<>(typeFacts.retained));
     }
 
     // ===== Instance cleanup =====
@@ -246,7 +249,7 @@ public final class PlayerFacts {
                 facts.addAll(entry.getValue().retained);
             }
         }
-        return List.copyOf(facts);
+        return Collections.unmodifiableList(facts);
     }
 
     // ===== Internals =====

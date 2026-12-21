@@ -1,5 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.script;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -32,7 +34,7 @@ public enum ScreenLayer {
     public enum Space { HUD, WORLD, VIEW, POST }
 
     private static final ScreenLayer[] VALUES = values();
-    private static final List<ScreenLayer> ALL = List.of(VALUES);
+    private static final List<ScreenLayer> ALL = Collections.unmodifiableList(Arrays.asList(VALUES));
 
     private final String id;
     private final Space space;

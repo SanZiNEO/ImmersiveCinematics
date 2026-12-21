@@ -1,5 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.selector;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -24,7 +26,8 @@ public final class SelectorSchema {
      * 锚点取值集（顺序 = 校验报错文案顺序）：就近排序（{@code sort=nearest}）的参考点，
      * 也是服务端解析请求的原点。坐标空间 = 世界空间方块坐标，脚底口径。
      */
-    public static final List<String> ANCHORS = List.of(ANCHOR_CAMERA, ANCHOR_PLAYER, ANCHOR_TARGET, ANCHOR_ORIGIN);
+    public static final List<String> ANCHORS = Collections.unmodifiableList(
+            Arrays.asList(ANCHOR_CAMERA, ANCHOR_PLAYER, ANCHOR_TARGET, ANCHOR_ORIGIN));
 
     /** 择一取值：候选返回序首个可用（缺省，旧行为）。 */
     public static final String PICK_FIRST = "first";
@@ -34,7 +37,8 @@ public final class SelectorSchema {
     public static final String PICK_ALIVE = "alive";
 
     /** 择一取值集（顺序 = 校验报错文案顺序）：从候选（本地扫描命中 / 服务端回传 UUID 列表）取定目标的规则。 */
-    public static final List<String> PICKS = List.of(PICK_FIRST, PICK_NEAREST, PICK_ALIVE);
+    public static final List<String> PICKS = Collections.unmodifiableList(
+            Arrays.asList(PICK_FIRST, PICK_NEAREST, PICK_ALIVE));
 
     /** 取值是否属锚点取值集；未知值（未过校验的脚本）按缺省 {@link #ANCHOR_CAMERA} 处理。 */
     public static boolean isAnchor(String value) {

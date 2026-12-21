@@ -18,10 +18,14 @@ public enum TransitionInterrupt {
 
     /** 脚本用名（与 JSON 值一致）。 */
     public String scriptName() {
-        return switch (this) {
-            case BLEND -> "blend";
-            case SNAP -> "snap";
-        };
+        switch (this) {
+            case BLEND:
+                return "blend";
+            case SNAP:
+                return "snap";
+            default:
+                throw new IllegalStateException("未知过渡打断规则: " + this);
+        }
     }
 
     /**

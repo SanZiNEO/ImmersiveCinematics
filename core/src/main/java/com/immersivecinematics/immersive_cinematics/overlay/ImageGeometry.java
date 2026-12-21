@@ -19,7 +19,64 @@ public final class ImageGeometry {
     }
 
     /** 元素框（绘制空间像素）：左上角 + 尺寸。 */
-    public record Rect(float x, float y, float width, float height) {
+    public static final class Rect {
+        private final float x;
+        private final float y;
+        private final float width;
+        private final float height;
+
+        public Rect(float x, float y, float width, float height) {
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
+        }
+
+        public float x() {
+            return x;
+        }
+
+        public float y() {
+            return y;
+        }
+
+        public float width() {
+            return width;
+        }
+
+        public float height() {
+            return height;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof Rect)) {
+                return false;
+            }
+            Rect other = (Rect) obj;
+            return Float.compare(x, other.x) == 0
+                    && Float.compare(y, other.y) == 0
+                    && Float.compare(width, other.width) == 0
+                    && Float.compare(height, other.height) == 0;
+        }
+
+        @Override
+        public int hashCode() {
+            int result = 0;
+            result = 31 * result + Float.hashCode(x);
+            result = 31 * result + Float.hashCode(y);
+            result = 31 * result + Float.hashCode(width);
+            result = 31 * result + Float.hashCode(height);
+            return result;
+        }
+
+        @Override
+        public String toString() {
+            return "Rect[x=" + x + ", y=" + y + ", width=" + width + ", height=" + height + "]";
+        }
     }
 
     /**

@@ -17,4 +17,80 @@ package com.immersivecinematics.immersive_cinematics.trigger.server.continuity;
  * @param pitch 朝向 pitch（度，正 = 向下看）
  * @param tick  采样所属服务端 tick
  */
-public record MotionSample(double x, double y, double z, float yaw, float pitch, int tick) {}
+public final class MotionSample {
+
+    private final double x;
+    private final double y;
+    private final double z;
+    private final float yaw;
+    private final float pitch;
+    private final int tick;
+
+    public MotionSample(double x, double y, double z, float yaw, float pitch, int tick) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.yaw = yaw;
+        this.pitch = pitch;
+        this.tick = tick;
+    }
+
+    public double x() {
+        return x;
+    }
+
+    public double y() {
+        return y;
+    }
+
+    public double z() {
+        return z;
+    }
+
+    public float yaw() {
+        return yaw;
+    }
+
+    public float pitch() {
+        return pitch;
+    }
+
+    public int tick() {
+        return tick;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof MotionSample)) {
+            return false;
+        }
+        MotionSample other = (MotionSample) obj;
+        return Double.compare(x, other.x) == 0
+                && Double.compare(y, other.y) == 0
+                && Double.compare(z, other.z) == 0
+                && Float.compare(yaw, other.yaw) == 0
+                && Float.compare(pitch, other.pitch) == 0
+                && tick == other.tick;
+    }
+
+    @Override
+    public int hashCode() {
+        int result = 0;
+        result = 31 * result + Double.hashCode(x);
+        result = 31 * result + Double.hashCode(y);
+        result = 31 * result + Double.hashCode(z);
+        result = 31 * result + Float.hashCode(yaw);
+        result = 31 * result + Float.hashCode(pitch);
+        result = 31 * result + Integer.hashCode(tick);
+        return result;
+    }
+
+    @Override
+    public String toString() {
+        return "MotionSample[x=" + x + ", y=" + y + ", z=" + z
+                + ", yaw=" + yaw + ", pitch=" + pitch + ", tick=" + tick + "]";
+    }
+}

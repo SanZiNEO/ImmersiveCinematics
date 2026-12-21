@@ -26,10 +26,15 @@ public enum ComposeMode {
      * @return 合成后的值
      */
     public double apply(double base, double value) {
-        return switch (this) {
-            case REPLACE -> value;
-            case ADD -> base + value;
-            case MULTIPLY -> base * value;
-        };
+        switch (this) {
+            case REPLACE:
+                return value;
+            case ADD:
+                return base + value;
+            case MULTIPLY:
+                return base * value;
+            default:
+                throw new IllegalStateException("未知合成模式: " + this);
+        }
     }
 }

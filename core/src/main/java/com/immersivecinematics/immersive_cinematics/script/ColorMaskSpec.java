@@ -164,26 +164,29 @@ public final class ColorMaskSpec {
         if (raw == null) {
             return null;
         }
-        if (!(raw instanceof Map<?, ?> map)) {
+        if (!(raw instanceof Map<?, ?>)) {
             throw new InvalidColorMaskException("gradient",
                     "需要对象 {type: linear|radial, stops: [...]}（缺省 = 纯色）");
         }
+        Map<?, ?> map = (Map<?, ?>) raw;
 
         Object typeRaw = map.get("type");
         if (typeRaw == null) {
             throw new InvalidColorMaskException("gradient.type",
                     "缺失（linear / radial）");
         }
-        if (!(typeRaw instanceof String type) || !contains(GRADIENT_TYPES, type)) {
+        if (!(typeRaw instanceof String) || !contains(GRADIENT_TYPES, (String) typeRaw)) {
             throw new InvalidColorMaskException("gradient.type",
                     "需要 linear / radial（实际: " + typeRaw + "）");
         }
+        String type = (String) typeRaw;
 
         Object stopsRaw = map.get("stops");
-        if (!(stopsRaw instanceof List<?> stops)) {
+        if (!(stopsRaw instanceof List<?>)) {
             throw new InvalidColorMaskException("gradient.stops",
                     "需要数组 [{offset, color}, ...]（至少 2 个色标）");
         }
+        List<?> stops = (List<?>) stopsRaw;
         if (stops.size() < 2) {
             throw new InvalidColorMaskException("gradient.stops",
                     "至少需要 2 个色标，实际: " + stops.size());
@@ -195,15 +198,17 @@ public final class ColorMaskSpec {
         for (int i = 0; i < stops.size(); i++) {
             String sp = "gradient.stops[" + i + "]";
             Object stopRaw = stops.get(i);
-            if (!(stopRaw instanceof Map<?, ?> stop)) {
+            if (!(stopRaw instanceof Map<?, ?>)) {
                 throw new InvalidColorMaskException(sp, "需要对象 {offset, color}");
             }
+            Map<?, ?> stop = (Map<?, ?>) stopRaw;
 
             Object offsetRaw = stop.get("offset");
-            if (!(offsetRaw instanceof Number number)) {
+            if (!(offsetRaw instanceof Number)) {
                 throw new InvalidColorMaskException(sp + ".offset",
                         "需要有限数字（0~1）");
             }
+            Number number = (Number) offsetRaw;
             float offset = number.floatValue();
             if (!Float.isFinite(offset)) {
                 throw new InvalidColorMaskException(sp + ".offset",
@@ -220,10 +225,11 @@ public final class ColorMaskSpec {
             previous = offset;
 
             Object colorRaw = stop.get("color");
-            if (!(colorRaw instanceof String colorText)) {
+            if (!(colorRaw instanceof String)) {
                 throw new InvalidColorMaskException(sp + ".color",
                         "需要字符串颜色（#RRGGBB 六位十六进制，# 可省）");
             }
+            String colorText = (String) colorRaw;
 
             offsets[i] = offset;
             colors[i] = parseColor(colorText, sp + ".color");
@@ -257,7 +263,58 @@ public final class ColorMaskSpec {
     }
 
     /** 解析后的渐变结构（只在本类内部使用）。 */
-    private record Gradient(String type, float[] offsets, int[] colors) {}
+    /** 解析后的渐变结构(只在本类内部使用)。 */
+    private static final class Gradient {
+        private final String type;
+        private final float[] offsets;
+        private final int[] colors;
+
+        private Gradient(String type, float[] offsets, int[] colors) {
+            this.type = type;
+            this.offsets = offsets;
+            this.colors = colors;
+        }
+
+        public String type() {
+            return type;
+        }
+
+        public float[] offsets() {
+            return offsets;
+        }
+
+        public int[] colors() {
+            return colors;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof Gradient)) {
+                return false;
+            }
+            Gradient other = (Gradient) obj;
+            return java.util.Objects.equals(type, other.type)
+                    && java.util.Objects.equals(offsets, other.offsets)
+                    && java.util.Objects.equals(colors, other.colors);
+        }
+
+        @Override
+        public int hashCode() {
+            int result = 0;
+            result = 31 * result + java.util.Objects.hashCode(type);
+            result = 31 * result + java.util.Objects.hashCode(offsets);
+            result = 31 * result + java.util.Objects.hashCode(colors);
+            return result;
+        }
+
+        @Override
+        public String toString() {
+            return "Gradient[type=" + type + ", offsets=" + offsets + ", colors=" + colors + "]";
+        }
+    }
 
     /**
      * 结构非法的颜色遮罩定义。{@link #getFieldPath()} 为 clip 内相对路径

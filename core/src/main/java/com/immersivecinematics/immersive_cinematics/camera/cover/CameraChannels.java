@@ -1,5 +1,8 @@
 package com.immersivecinematics.immersive_cinematics.camera.cover;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -33,11 +36,22 @@ public final class CameraChannels {
     public static final int ZOOM = 1 << 5;
 
     /** 通道名（顺序 = 位序）：脚本字段 {@code modifier.channels} 与文档的用名。 */
-    public static final List<String> NAMES = List.of("position", "yaw", "pitch", "roll", "fov", "zoom");
+    public static final List<String> NAMES = Collections.unmodifiableList(
+            Arrays.asList("position", "yaw", "pitch", "roll", "fov", "zoom"));
 
     /** 通道名 → 位；键集与 {@link #NAMES} 一致。 */
-    private static final Map<String, Integer> BITS = Map.of(
-            "position", POSITION, "yaw", YAW, "pitch", PITCH, "roll", ROLL, "fov", FOV, "zoom", ZOOM);
+    private static final Map<String, Integer> BITS;
+
+    static {
+        Map<String, Integer> bits = new HashMap<>();
+        bits.put("position", POSITION);
+        bits.put("yaw", YAW);
+        bits.put("pitch", PITCH);
+        bits.put("roll", ROLL);
+        bits.put("fov", FOV);
+        bits.put("zoom", ZOOM);
+        BITS = Collections.unmodifiableMap(bits);
+    }
 
     private CameraChannels() {
     }

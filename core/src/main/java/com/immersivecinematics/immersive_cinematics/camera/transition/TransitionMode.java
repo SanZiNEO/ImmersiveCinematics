@@ -20,11 +20,16 @@ public enum TransitionMode {
 
     /** 脚本用名（与 JSON 值一致）。 */
     public String scriptName() {
-        return switch (this) {
-            case BLEND -> "blend";
-            case HOLD -> "hold";
-            case CUT -> "cut";
-        };
+        switch (this) {
+            case BLEND:
+                return "blend";
+            case HOLD:
+                return "hold";
+            case CUT:
+                return "cut";
+            default:
+                throw new IllegalStateException("未知过渡模式: " + this);
+        }
     }
 
     /**
