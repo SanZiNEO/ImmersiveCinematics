@@ -65,15 +65,20 @@ public final class MathModelRegistry {
     private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
 
     /** 通道字段 → 值域（CAMERA clip 的 6 个运动模型字段）。 */
-    private static final Map<String, ValueDomain> CHANNEL_DOMAINS = Map.of(
-            "motion_position", ValueDomain.VECTOR,
-            "motion_yaw", ValueDomain.ANGLE,
-            "motion_pitch", ValueDomain.ANGLE,
-            "motion_roll", ValueDomain.ANGLE,
-            "motion_fov", ValueDomain.SCALAR,
-            "motion_zoom", ValueDomain.SCALAR);
+    private static final Map<String, ValueDomain> CHANNEL_DOMAINS = channelDomains();
 
-    private static final Map<String, FieldDef> NO_PARAMS = Map.of();
+    private static Map<String, ValueDomain> channelDomains() {
+        Map<String, ValueDomain> domains = new LinkedHashMap<>();
+        domains.put("motion_position", ValueDomain.VECTOR);
+        domains.put("motion_yaw", ValueDomain.ANGLE);
+        domains.put("motion_pitch", ValueDomain.ANGLE);
+        domains.put("motion_roll", ValueDomain.ANGLE);
+        domains.put("motion_fov", ValueDomain.SCALAR);
+        domains.put("motion_zoom", ValueDomain.SCALAR);
+        return Collections.unmodifiableMap(domains);
+    }
+
+    private static final Map<String, FieldDef> NO_PARAMS = Collections.emptyMap();
 
     private static final Map<String, FieldDef> CUBIC_BEZIER_PARAMS = params(
             "x1", new FieldDef("float", (float) CubicBezierCurve.DEFAULT_X1),
@@ -186,7 +191,8 @@ public final class MathModelRegistry {
     private static MathModel build(String type, Map<String, Object> raw, ValueDomain expected) {
         ValueDomain domain = expected == null ? ValueDomain.SCALAR : expected;
         Object declared = raw.get("domain");
-        if (declared instanceof String key) {
+        if (declared instanceof String) {
+            String key = (String) declared;
             ValueDomain parsed = ValueDomain.byKey(key);
             if (parsed == null) {
                 warnOnce("domain." + key, "未知值域 '" + key + "'（合法：scalar / angle / vector / color）→ 忽略");
@@ -209,7 +215,8 @@ public final class MathModelRegistry {
     /** 定义对象显式声明的域；缺失 / 未知 → {@code fallback}。 */
     private static ValueDomain declaredDomain(Map<String, Object> raw, ValueDomain fallback) {
         Object declared = raw.get("domain");
-        if (declared instanceof String key) {
+        if (declared instanceof String) {
+            String key = (String) declared;
             ValueDomain parsed = ValueDomain.byKey(key);
             if (parsed != null) {
                 return parsed;
@@ -227,17 +234,23 @@ public final class MathModelRegistry {
             FieldDef def = entry.getValue();
             Object value = raw.get(key);
             switch (def.type()) {
-                case "float" -> values.put(key, numberParam(type, key, value, def));
-                case "model" -> {
-                    if (value instanceof Map<?, ?> child) {
+                case "float":
+                    values.put(key, numberParam(type, key, value, def));
+                    break;
+                case "model":
+                    if (value instanceof Map<?, ?>) {
+                        Map<?, ?> child = (Map<?, ?>) value;
                         values.put(key, build(typeOf(child), asStringMap(child), domain));
                     } else if (value != null) {
                         warnOnce("param.model." + type + "." + key, "模型参数 " + type + "." + key
                                 + " 需要对象（子模型定义，实际 " + value + "）→ 该子模型回落 '" + DEFAULT_TYPE + "'");
                     }
-                }
-                case "model_list" -> values.put(key, modelListParam(type, key, value, domain));
-                default -> { }
+                    break;
+                case "model_list":
+                    values.put(key, modelListParam(type, key, value, domain));
+                    break;
+                default:
+                    break;
             }
         }
         for (String key : raw.keySet()) {
@@ -251,12 +264,16 @@ public final class MathModelRegistry {
 
     /** 浮点参数：缺失 → FieldDef 缺省（不告警）；非数字 / 非有限 → 缺省 + 告警（数据入口 NaN / ±Inf 口径）。 */
     private static double numberParam(String type, String key, Object value, FieldDef def) {
-        double fallback = def.defaultValue() instanceof Number number ? number.doubleValue() : 0.0;
+        Object defaultValue = def.defaultValue();
+        double fallback = defaultValue instanceof Number ? ((Number) defaultValue).doubleValue() : 0.0;
         if (value == null) {
             return fallback;
         }
-        if (value instanceof Number number && Double.isFinite(number.doubleValue())) {
-            return number.doubleValue();
+        if (value instanceof Number) {
+            Number number = (Number) value;
+            if (Double.isFinite(number.doubleValue())) {
+                return number.doubleValue();
+            }
         }
         warnOnce("param.value." + type + "." + key, "模型参数 " + type + "." + key + " 需要有限数字（实际 "
                 + value + "）→ 回落缺省 " + fallback);
@@ -269,13 +286,15 @@ public final class MathModelRegistry {
         if (value == null) {
             return models;
         }
-        if (!(value instanceof List<?> list)) {
+        if (!(value instanceof List<?>)) {
             warnOnce("param.list." + type + "." + key, "模型参数 " + type + "." + key + " 需要数组（子模型定义数组，实际 "
                     + value + "）→ 忽略");
             return models;
         }
+        List<?> list = (List<?>) value;
         for (Object element : list) {
-            if (element instanceof Map<?, ?> child) {
+            if (element instanceof Map<?, ?>) {
+                Map<?, ?> child = (Map<?, ?>) element;
                 models.add(build(typeOf(child), asStringMap(child), domain));
             } else {
                 warnOnce("param.list.item." + type + "." + key, "模型参数 " + type + "." + key
@@ -388,11 +407,14 @@ public final class MathModelRegistry {
             acc[1] = depth;
         }
         for (Object value : raw.values()) {
-            if (value instanceof Map<?, ?> child) {
+            if (value instanceof Map<?, ?>) {
+                Map<?, ?> child = (Map<?, ?>) value;
                 measure(asStringMap(child), depth + 1, acc);
-            } else if (value instanceof List<?> list) {
+            } else if (value instanceof List<?>) {
+                List<?> list = (List<?>) value;
                 for (Object element : list) {
-                    if (element instanceof Map<?, ?> child) {
+                    if (element instanceof Map<?, ?>) {
+                        Map<?, ?> child = (Map<?, ?>) element;
                         measure(asStringMap(child), depth + 1, acc);
                     }
                 }
@@ -402,7 +424,7 @@ public final class MathModelRegistry {
 
     private static String typeOf(Map<?, ?> raw) {
         Object type = raw.get("type");
-        return type instanceof String text ? text : null;
+        return type instanceof String ? (String) type : null;
     }
 
     @SuppressWarnings("unchecked")
@@ -420,7 +442,47 @@ public final class MathModelRegistry {
     }
 
     /** 一个注册项：参数 schema + 工厂。 */
-    private record Entry(Map<String, FieldDef> params, Function<ModelParams, MathModel> factory) {}
+    private static final class Entry {
+
+        private final Map<String, FieldDef> params;
+        private final Function<ModelParams, MathModel> factory;
+
+        private Entry(Map<String, FieldDef> params, Function<ModelParams, MathModel> factory) {
+            this.params = params;
+            this.factory = factory;
+        }
+
+        private Map<String, FieldDef> params() {
+            return params;
+        }
+
+        private Function<ModelParams, MathModel> factory() {
+            return factory;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) {
+                return true;
+            }
+            if (!(other instanceof Entry)) {
+                return false;
+            }
+            Entry that = (Entry) other;
+            return java.util.Objects.equals(params, that.params)
+                    && java.util.Objects.equals(factory, that.factory);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * java.util.Objects.hashCode(params) + java.util.Objects.hashCode(factory);
+        }
+
+        @Override
+        public String toString() {
+            return "Entry[params=" + params + ", factory=" + factory + "]";
+        }
+    }
 
     /** 定义包装：只加运行时守门，其余属性全部委托。 */
     private static final class GuardedModel implements MathModel {

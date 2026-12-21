@@ -2,6 +2,8 @@ package com.immersivecinematics.immersive_cinematics.script.track;
 
 import com.immersivecinematics.immersive_cinematics.spi.TrackTypeId;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -12,14 +14,14 @@ import java.util.List;
  */
 public final class BuiltinTracks {
 
-    private static final List<TrackTypeId> IDS = List.of(
+    private static final List<TrackTypeId> IDS = Collections.unmodifiableList(Arrays.asList(
             TrackTypeId.CAMERA,
             TrackTypeId.LETTERBOX,
             TrackTypeId.AUDIO,
             TrackTypeId.EVENT,
             TrackTypeId.MOD_EVENT,
             TrackTypeId.OVERLAY,
-            TrackTypeId.ADJUST);
+            TrackTypeId.ADJUST));
 
     private BuiltinTracks() {}
 

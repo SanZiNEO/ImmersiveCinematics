@@ -1,6 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.script.object;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -14,9 +15,12 @@ import java.util.Objects;
  * @param name 完整点分路径
  * @param segments 已拆分且逐段校验的路径段；不可变
  */
-public record PropertyPath(String name, List<String> segments) {
+public final class PropertyPath {
 
-    public PropertyPath {
+    private final String name;
+    private final List<String> segments;
+
+    public PropertyPath(String name, List<String> segments) {
         Objects.requireNonNull(name, "name");
         if (segments == null || segments.isEmpty()) {
             throw new IllegalArgumentException("属性路径不能为空: " + name);
@@ -26,10 +30,42 @@ public record PropertyPath(String name, List<String> segments) {
                 throw new IllegalArgumentException("非法属性路径: " + name);
             }
         }
-        segments = List.copyOf(segments);
-        if (!name.equals(String.join(".", segments))) {
+        List<String> copy = Collections.unmodifiableList(new ArrayList<>(segments));
+        if (!name.equals(String.join(".", copy))) {
             throw new IllegalArgumentException("属性路径与段不一致: " + name);
         }
+        this.name = name;
+        this.segments = copy;
+    }
+
+    public String name() {
+        return name;
+    }
+
+    public List<String> segments() {
+        return segments;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof PropertyPath)) {
+            return false;
+        }
+        PropertyPath that = (PropertyPath) other;
+        return name.equals(that.name) && segments.equals(that.segments);
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * name.hashCode() + segments.hashCode();
+    }
+
+    @Override
+    public String toString() {
+        return "PropertyPath[name=" + name + ", segments=" + segments + "]";
     }
 
     /**

@@ -11,5 +11,63 @@ package com.immersivecinematics.immersive_cinematics.script.event;
  * @param command   命令；{@code null} 或空串 = 占位（标记已触发但不执行）
  * @param data      MOD_EVENT 的任意数据；EVENT 为 {@code null}
  */
-public record EventRecord(double time, String eventType, String command, Object data) {
+public final class EventRecord {
+
+    private final double time;
+    private final String eventType;
+    private final String command;
+    private final Object data;
+
+    public EventRecord(double time, String eventType, String command, Object data) {
+        this.time = time;
+        this.eventType = eventType;
+        this.command = command;
+        this.data = data;
+    }
+
+    public double time() {
+        return time;
+    }
+
+    public String eventType() {
+        return eventType;
+    }
+
+    public String command() {
+        return command;
+    }
+
+    public Object data() {
+        return data;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof EventRecord)) {
+            return false;
+        }
+        EventRecord that = (EventRecord) other;
+        return Double.compare(time, that.time) == 0
+                && java.util.Objects.equals(eventType, that.eventType)
+                && java.util.Objects.equals(command, that.command)
+                && java.util.Objects.equals(data, that.data);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = Double.hashCode(time);
+        result = 31 * result + java.util.Objects.hashCode(eventType);
+        result = 31 * result + java.util.Objects.hashCode(command);
+        result = 31 * result + java.util.Objects.hashCode(data);
+        return result;
+    }
+
+    @Override
+    public String toString() {
+        return "EventRecord[time=" + time + ", eventType=" + eventType
+                + ", command=" + command + ", data=" + data + "]";
+    }
 }

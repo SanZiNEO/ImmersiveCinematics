@@ -1,5 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.script.object;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -14,9 +16,9 @@ public final class ObjectCallpoints {
      * {@code yaw_base_from} / {@code yaw_base_to} / {@code facing_target} / {@code facing_entity}。
      * 顺序 = 字段登记顺序。
      */
-    public static final List<String> NEW_CALLPOINTS = List.of(
+    public static final List<String> NEW_CALLPOINTS = Collections.unmodifiableList(Arrays.asList(
             "position_origin", "look_at", "yaw_base",
-            "yaw_base_from", "yaw_base_to", "facing_target", "facing_entity");
+            "yaw_base_from", "yaw_base_to", "facing_target", "facing_entity"));
 
     /**
      * 调用点专属字段名 = {@code <字段>_<调用点>}（如 {@code selector_anchor_look_at}）。

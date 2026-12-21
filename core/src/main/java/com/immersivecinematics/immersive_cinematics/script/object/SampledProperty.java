@@ -5,6 +5,7 @@ import com.immersivecinematics.immersive_cinematics.spi.PropertyMode;
 import com.immersivecinematics.immersive_cinematics.spi.PropertyType;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -51,7 +52,17 @@ public final class SampledProperty {
         this.interp = Objects.requireNonNull(interp, "interp");
         this.value = value;
 
-        List<ObjectKeyframe> copy = keyframes == null ? List.of() : List.copyOf(keyframes);
+        List<ObjectKeyframe> copy;
+        if (keyframes == null) {
+            copy = Collections.emptyList();
+        } else {
+            for (ObjectKeyframe keyframe : keyframes) {
+                if (keyframe == null) {
+                    throw new NullPointerException();
+                }
+            }
+            copy = Collections.unmodifiableList(new ArrayList<>(keyframes));
+        }
         if (type == PropertyType.STRUCT) {
             if (mode != PropertyMode.VALUE) {
                 throw new IllegalArgumentException(path + ": struct 只允许 mode=value");
@@ -64,15 +75,15 @@ public final class SampledProperty {
             }
         }
         switch (mode) {
-            case VALUE -> {
+            case VALUE:
                 if (!copy.isEmpty()) {
                     throw new IllegalArgumentException(path + ": mode=value 不允许 keyframes");
                 }
                 if (interp != Interp.NONE) {
                     throw new IllegalArgumentException(path + ": mode=value 时 interp 必须为 none");
                 }
-            }
-            case EVENT -> {
+                break;
+            case EVENT:
                 if (type != PropertyType.STRING && type != PropertyType.EVENT_RECORD) {
                     throw new IllegalArgumentException(path + ": mode=event 的 type 必须是 string 或 event_record");
                 }
@@ -82,15 +93,17 @@ public final class SampledProperty {
                 if (interp != Interp.NONE) {
                     throw new IllegalArgumentException(path + ": mode=event 时 interp 必须为 none");
                 }
-            }
-            case ANIMATED -> {
+                break;
+            case ANIMATED:
                 if (interp == Interp.NONE) {
                     throw new IllegalArgumentException(path + ": mode=animated 需要插值方式");
                 }
                 if (type == PropertyType.EVENT_RECORD) {
                     throw new IllegalArgumentException(path + ": event_record 只能用于 mode=event");
                 }
-            }
+                break;
+            default:
+                break;
         }
         float previous = Float.NEGATIVE_INFINITY;
         for (int i = 0; i < copy.size(); i++) {
@@ -214,10 +227,10 @@ public final class SampledProperty {
 
     private float requireFloat(ObjectKeyframe keyframe, int index) {
         Object raw = keyframe.value();
-        if (!(raw instanceof Number number)) {
+        if (!(raw instanceof Number)) {
             throw new IllegalArgumentException(path + ".keyframes[" + index + "].value: 需要有限数字");
         }
-        float result = number.floatValue();
+        float result = ((Number) raw).floatValue();
         if (!Float.isFinite(result)) {
             throw new IllegalArgumentException(path + ".keyframes[" + index + "].value: 需要有限数字");
         }
@@ -229,10 +242,10 @@ public final class SampledProperty {
         if (raw == null) {
             return null;
         }
-        if (!(raw instanceof Number number)) {
+        if (!(raw instanceof Number)) {
             throw new IllegalArgumentException(path + ".keyframes[" + index + "].value: 需要 null 或有限数字");
         }
-        float result = number.floatValue();
+        float result = ((Number) raw).floatValue();
         if (!Float.isFinite(result)) {
             throw new IllegalArgumentException(path + ".keyframes[" + index + "].value: 需要 null 或有限数字");
         }
@@ -241,10 +254,10 @@ public final class SampledProperty {
 
     private int requireInt(ObjectKeyframe keyframe, int index) {
         Object raw = keyframe.value();
-        if (!(raw instanceof Number number)) {
+        if (!(raw instanceof Number)) {
             throw new IllegalArgumentException(path + ".keyframes[" + index + "].value: 需要整数");
         }
-        double value = number.doubleValue();
+        double value = ((Number) raw).doubleValue();
         if (!Double.isFinite(value) || value != Math.floor(value)
                 || value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
             throw new IllegalArgumentException(path + ".keyframes[" + index + "].value: 需要整数");
@@ -254,18 +267,18 @@ public final class SampledProperty {
 
     private boolean requireBoolean(ObjectKeyframe keyframe, int index) {
         Object raw = keyframe.value();
-        if (!(raw instanceof Boolean result)) {
+        if (!(raw instanceof Boolean)) {
             throw new IllegalArgumentException(path + ".keyframes[" + index + "].value: 需要布尔值");
         }
-        return result;
+        return (Boolean) raw;
     }
 
     private String requireString(ObjectKeyframe keyframe, int index) {
         Object raw = keyframe.value();
-        if (!(raw instanceof String result)) {
+        if (!(raw instanceof String)) {
             throw new IllegalArgumentException(path + ".keyframes[" + index + "].value: 需要字符串");
         }
-        return result;
+        return (String) raw;
     }
 
     private Object requireRecord(ObjectKeyframe keyframe, int index) {
@@ -335,7 +348,7 @@ public final class SampledProperty {
                 return fallback;
             }
             if (times.length == 0) {
-                return value instanceof Number number ? number.floatValue() : fallback;
+                return value instanceof Number ? ((Number) value).floatValue() : fallback;
             }
             if (t <= times[0]) {
                 return floats[0];
@@ -363,7 +376,7 @@ public final class SampledProperty {
                 return fallback;
             }
             if (times.length == 0) {
-                return value instanceof Number number ? number.intValue() : fallback;
+                return value instanceof Number ? ((Number) value).intValue() : fallback;
             }
             if (t <= times[0]) {
                 return ints[0];
@@ -387,7 +400,7 @@ public final class SampledProperty {
                 return fallback;
             }
             if (times.length == 0) {
-                return value instanceof Boolean result ? result : fallback;
+                return value instanceof Boolean ? (Boolean) value : fallback;
             }
             if (t <= times[0]) {
                 return bools[0];
@@ -411,7 +424,7 @@ public final class SampledProperty {
                 return fallback;
             }
             if (times.length == 0) {
-                return value instanceof String result ? result : fallback;
+                return value instanceof String ? (String) value : fallback;
             }
             if (t <= times[0]) {
                 return strings[0];
@@ -442,8 +455,8 @@ public final class SampledProperty {
                 return false;
             }
             if (times.length == 0) {
-                if (value instanceof Number number) {
-                    out[0] = number.floatValue();
+                if (value instanceof Number) {
+                    out[0] = ((Number) value).floatValue();
                     return true;
                 }
                 return false;
@@ -464,11 +477,18 @@ public final class SampledProperty {
             double s = (t - times[index]) / (double) (times[index + 1] - times[index]);
             float a = floats[index];
             float b = floats[index + 1];
-            float result = switch (interp) {
-                case ANGLE -> angle(a, b, s);
-                case LINEAR -> a + (b - a) * (float) s;
-                default -> s < 1d ? a : b;
-            };
+            float result;
+            switch (interp) {
+                case ANGLE:
+                    result = angle(a, b, s);
+                    break;
+                case LINEAR:
+                    result = a + (b - a) * (float) s;
+                    break;
+                default:
+                    result = s < 1d ? a : b;
+                    break;
+            }
             out[0] = result;
             return true;
         }
@@ -513,12 +533,19 @@ public final class SampledProperty {
         }
 
         private float interpolateFloat(float a, float b, double s) {
-            return switch (interp) {
-                case LINEAR -> a + (b - a) * (float) s;
-                case ANGLE -> angle(a, b, s);
-                case GEOMETRIC -> geometric(a, b, s);
-                case STEP, NONE -> s < 1d ? a : b;
-            };
+            switch (interp) {
+                case LINEAR:
+                    return a + (b - a) * (float) s;
+                case ANGLE:
+                    return angle(a, b, s);
+                case GEOMETRIC:
+                    return geometric(a, b, s);
+                case STEP:
+                case NONE:
+                    return s < 1d ? a : b;
+                default:
+                    throw new IllegalStateException("未知插值方式: " + interp);
+            }
         }
 
         /**

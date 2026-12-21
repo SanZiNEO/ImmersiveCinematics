@@ -23,7 +23,8 @@ public final class MetaSchemas {
         map.put("dimension", new FieldDef("string", "", false, java.util.Collections.emptyList(), "info"));
         // 编辑基准分辨率 {w, h}（像素，正整数）：分辨率转义系数 k 的分母；缺省 null = 1920×1080
         map.put("base_resolution", new FieldDef("object", null, false, java.util.Collections.emptyList(), "info"));
-        map.put("listener", new FieldDef("enum", "player", false, java.util.List.of("player", "camera"), "runtime"));
+        map.put("listener", new FieldDef("enum", "player", false,
+                java.util.Collections.unmodifiableList(java.util.Arrays.asList("player", "camera")), "runtime"));
 
         map.put("block_keyboard", new FieldDef("bool", true, false, java.util.Collections.emptyList(), "runtime"));
         map.put("block_mouse", new FieldDef("bool", true, false, java.util.Collections.emptyList(), "runtime"));
@@ -32,13 +33,14 @@ public final class MetaSchemas {
         map.put("interruptible", new FieldDef("bool", true, false, java.util.Collections.emptyList(), "runtime"));
         // 跨脚本播放关系（三态，缺省 parallel = 现状）；同脚本再触发的替换语义仍看上面的 interruptible
         map.put("play_mode", new FieldDef("enum", "parallel", false,
-                java.util.List.of("parallel", "exclusive", "interruptible"), "runtime"));
+                java.util.Collections.unmodifiableList(java.util.Arrays.asList("parallel", "exclusive", "interruptible")), "runtime"));
         map.put("skippable", new FieldDef("bool", true, false, java.util.Collections.emptyList(), "runtime"));
         map.put("hold_at_end", new FieldDef("bool", false, false, java.util.Collections.emptyList(), "runtime"));
         map.put("camera_handoff", new FieldDef("object", null, false, java.util.Collections.emptyList(), "runtime"));
         map.put("macro_loop", new FieldDef("bool", false, false, java.util.Collections.emptyList(), "runtime"));
         map.put("macro_loop_count", new FieldDef("int", -1, false, java.util.Collections.emptyList(), "runtime"));
-        map.put("macro_loop_mode", new FieldDef("enum", "repeat", false, java.util.List.of("repeat", "pingpong"), "runtime"));
+        map.put("macro_loop_mode", new FieldDef("enum", "repeat", false,
+                java.util.Collections.unmodifiableList(java.util.Arrays.asList("repeat", "pingpong")), "runtime"));
         // 画面层唯一入口（H-5）：15 个规范层名 + 动态层名（注册分类名 / 未注册 overlay 资源 ID）；值 = 显示（true 显示 / false 隐藏）
         map.put("screen_layers", new FieldDef("object", null, false, java.util.Collections.emptyList(), "runtime"));
         map.put("priority", new FieldDef("int", 0, false, java.util.Collections.emptyList(), "runtime"));

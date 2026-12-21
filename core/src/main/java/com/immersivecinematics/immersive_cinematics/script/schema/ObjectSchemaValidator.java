@@ -100,7 +100,7 @@ public final class ObjectSchemaValidator {
         for (ObjectDef def : declarations.values()) {
             if (def.requires() != null) {
                 int split = def.requires().indexOf('=');
-                if (split < 0 || def.requires().substring(split + 1).isBlank()) {
+                if (split < 0 || isBlank(def.requires().substring(split + 1))) {
                     throw new IllegalArgumentException("Missing literal in requires for " + def.path());
                 }
             }
@@ -134,26 +134,28 @@ public final class ObjectSchemaValidator {
         if (value == null) {
             return JsonNull.INSTANCE;
         }
-        if (value instanceof JsonElement element) {
-            return element;
+        if (value instanceof JsonElement) {
+            return (JsonElement) value;
         }
-        if (value instanceof Boolean b) {
-            return new JsonPrimitive(b);
+        if (value instanceof Boolean) {
+            return new JsonPrimitive((Boolean) value);
         }
-        if (value instanceof Number n) {
-            return new JsonPrimitive(n);
+        if (value instanceof Number) {
+            return new JsonPrimitive((Number) value);
         }
-        if (value instanceof String s) {
-            return new JsonPrimitive(s);
+        if (value instanceof String) {
+            return new JsonPrimitive((String) value);
         }
-        if (value instanceof Map<?, ?> map) {
+        if (value instanceof Map<?, ?>) {
+            Map<?, ?> map = (Map<?, ?>) value;
             JsonObject object = new JsonObject();
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 object.add(String.valueOf(entry.getKey()), encodeValue(entry.getValue()));
             }
             return object;
         }
-        if (value instanceof Collection<?> collection) {
+        if (value instanceof Collection<?>) {
+            Collection<?> collection = (Collection<?>) value;
             JsonArray array = new JsonArray();
             for (Object element : collection) {
                 array.add(encodeValue(element));
@@ -184,9 +186,12 @@ public final class ObjectSchemaValidator {
         String target = expression.substring(0, negated ? split - 1 : split).trim();
         String literal = expression.substring(split + 1).trim();
         Object actual = values.apply(target);
-        boolean equals = actual instanceof Number number
-                ? numericEquals(number, literal)
-                : actual != null && actual.toString().equals(literal);
+        boolean equals;
+        if (actual instanceof Number) {
+            equals = numericEquals((Number) actual, literal);
+        } else {
+            equals = actual != null && actual.toString().equals(literal);
+        }
         return negated != equals;
     }
 
@@ -200,8 +205,8 @@ public final class ObjectSchemaValidator {
     }
 
     public static void checkValueRange(ObjectDef def, Object value, String path) {
-        if (value instanceof Number number) {
-            double n = number.doubleValue();
+        if (value instanceof Number) {
+            double n = ((Number) value).doubleValue();
             // Floats are rounded by the codec. Use bounds at the same precision as the property.
             if ((def.min() != null && n < rangeBound(def, def.min()))
                     || (def.max() != null && n > rangeBound(def, def.max()))) {
@@ -283,15 +288,15 @@ public final class ObjectSchemaValidator {
             issues.add(where + ": struct 只允许 mode=value");
         }
         switch (mode) {
-            case VALUE -> {
+            case VALUE:
                 if (def.interp() != Interp.NONE) {
                     issues.add(where + ": mode=value 时 interp 必须为 none");
                 }
                 if (type == PropertyType.EVENT_RECORD) {
                     issues.add(where + ": event_record 只能用于 mode=event");
                 }
-            }
-            case ANIMATED -> {
+                break;
+            case ANIMATED:
                 if (def.interp() == Interp.NONE) {
                     issues.add(where + ": mode=animated 需要非 none 的 interp");
                 } else if (!def.interp().accepts(type)) {
@@ -301,15 +306,17 @@ public final class ObjectSchemaValidator {
                 if (type == PropertyType.EVENT_RECORD) {
                     issues.add(where + ": event_record 只能用于 mode=event");
                 }
-            }
-            case EVENT -> {
+                break;
+            case EVENT:
                 if (type != PropertyType.STRING && type != PropertyType.EVENT_RECORD) {
                     issues.add(where + ": mode=event 的 type 必须是 string 或 event_record");
                 }
                 if (def.interp() != Interp.NONE) {
                     issues.add(where + ": mode=event 时 interp 必须为 none");
                 }
-            }
+                break;
+            default:
+                break;
         }
     }
 
@@ -332,14 +339,25 @@ public final class ObjectSchemaValidator {
         if (type == null) {
             return false;
         }
-        return switch (type) {
-            case FLOAT, NULLABLE_FLOAT -> value instanceof Number number && Float.isFinite(number.floatValue());
-            case INT -> value instanceof Number number && isIntegral(number);
-            case BOOL -> value instanceof Boolean;
-            case STRING, ENUM, REF -> value instanceof String;
-            case EVENT_RECORD -> value instanceof Map<?, ?>;
-            case STRUCT -> isStructValue(value);
-        };
+        switch (type) {
+            case FLOAT:
+            case NULLABLE_FLOAT:
+                return value instanceof Number && Float.isFinite(((Number) value).floatValue());
+            case INT:
+                return value instanceof Number && isIntegral((Number) value);
+            case BOOL:
+                return value instanceof Boolean;
+            case STRING:
+            case ENUM:
+            case REF:
+                return value instanceof String;
+            case EVENT_RECORD:
+                return value instanceof Map<?, ?>;
+            case STRUCT:
+                return isStructValue(value);
+            default:
+                return false;
+        }
     }
 
     private static boolean isIntegral(Number number) {
@@ -352,10 +370,12 @@ public final class ObjectSchemaValidator {
         if (value == null || value instanceof String || value instanceof Boolean) {
             return true;
         }
-        if (value instanceof Number number) {
+        if (value instanceof Number) {
+            Number number = (Number) value;
             return Double.isFinite(number.doubleValue()) && Float.isFinite(number.floatValue());
         }
-        if (value instanceof Map<?, ?> map) {
+        if (value instanceof Map<?, ?>) {
+            Map<?, ?> map = (Map<?, ?>) value;
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 if (!(entry.getKey() instanceof String) || !isStructValue(entry.getValue())) {
                     return false;
@@ -363,7 +383,8 @@ public final class ObjectSchemaValidator {
             }
             return true;
         }
-        if (value instanceof List<?> list) {
+        if (value instanceof List<?>) {
+            List<?> list = (List<?>) value;
             for (Object element : list) {
                 if (!isStructValue(element)) {
                     return false;
@@ -419,6 +440,15 @@ public final class ObjectSchemaValidator {
                 state.put(path, 2);
             }
         }
+    }
+
+    private static boolean isBlank(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (!Character.isWhitespace(text.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String scriptName(Enum<?> value) {

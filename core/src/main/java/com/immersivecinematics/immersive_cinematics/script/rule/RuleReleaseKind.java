@@ -1,5 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.script.rule;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -35,8 +37,8 @@ public enum RuleReleaseKind {
     }
 
     /** 全部合法写法（编辑器 schema / 报错文案用；顺序 = 文档顺序）。 */
-    public static final List<String> SCRIPT_NAMES = List.of(
-            "clip_start", "clip_complete", "local_time", "delay", "fact");
+    public static final List<String> SCRIPT_NAMES = Collections.unmodifiableList(Arrays.asList(
+            "clip_start", "clip_complete", "local_time", "delay", "fact"));
 
     /** 按脚本写法解析；未知返回 {@code null}。 */
     public static RuleReleaseKind fromScriptName(String name) {

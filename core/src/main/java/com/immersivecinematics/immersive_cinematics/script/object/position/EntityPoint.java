@@ -7,7 +7,7 @@ package com.immersivecinematics.immersive_cinematics.script.object.position;
  * （世界轴对齐，不随实体朝向旋转；横向 / 前后按包围盒宽、纵向按包围盒高，底面中心 = 实体位置）。
  * 数值契约：越界值钳制到 0 ~ 100，取点恒在包围盒内（不伸到体外）；NaN 按 50 处理。</p>
  */
-public record EntityPoint(double xPct, double yPct, double zPct) {
+public final class EntityPoint {
 
     /** 脚底中心（50 / 0 / 50）：位置基准 / 连线端点 / 锚点。 */
     public static final EntityPoint FOOT = new EntityPoint(50, 0, 50);
@@ -15,10 +15,53 @@ public record EntityPoint(double xPct, double yPct, double zPct) {
     /** 包围盒中心（50 / 50 / 50）：注视点 / 基准朝向目标。 */
     public static final EntityPoint CENTER = new EntityPoint(50, 50, 50);
 
-    public EntityPoint {
-        xPct = clampPercent(xPct);
-        yPct = clampPercent(yPct);
-        zPct = clampPercent(zPct);
+    private final double xPct;
+    private final double yPct;
+    private final double zPct;
+
+    public EntityPoint(double xPct, double yPct, double zPct) {
+        this.xPct = clampPercent(xPct);
+        this.yPct = clampPercent(yPct);
+        this.zPct = clampPercent(zPct);
+    }
+
+    public double xPct() {
+        return xPct;
+    }
+
+    public double yPct() {
+        return yPct;
+    }
+
+    public double zPct() {
+        return zPct;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof EntityPoint)) {
+            return false;
+        }
+        EntityPoint that = (EntityPoint) other;
+        return Double.compare(xPct, that.xPct) == 0
+                && Double.compare(yPct, that.yPct) == 0
+                && Double.compare(zPct, that.zPct) == 0;
+    }
+
+    @Override
+    public int hashCode() {
+        int result = Double.hashCode(xPct);
+        result = 31 * result + Double.hashCode(yPct);
+        result = 31 * result + Double.hashCode(zPct);
+        return result;
+    }
+
+    @Override
+    public String toString() {
+        return "EntityPoint[xPct=" + xPct + ", yPct=" + yPct + ", zPct=" + zPct + "]";
     }
 
     /** 钳制到 0 ~ 100；NaN = 50（中心）。 */

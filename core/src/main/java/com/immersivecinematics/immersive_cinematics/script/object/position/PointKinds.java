@@ -67,5 +67,44 @@ public final class PointKinds {
     }
 
     /** 方块形态的解析结果：方块 id + 搜索半径（格）。 */
-    public record BlockRef(String blockId, int radius) {}
+    public static final class BlockRef {
+
+        private final String blockId;
+        private final int radius;
+
+        public BlockRef(String blockId, int radius) {
+            this.blockId = blockId;
+            this.radius = radius;
+        }
+
+        public String blockId() {
+            return blockId;
+        }
+
+        public int radius() {
+            return radius;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) {
+                return true;
+            }
+            if (!(other instanceof BlockRef)) {
+                return false;
+            }
+            BlockRef that = (BlockRef) other;
+            return radius == that.radius && java.util.Objects.equals(blockId, that.blockId);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * java.util.Objects.hashCode(blockId) + radius;
+        }
+
+        @Override
+        public String toString() {
+            return "BlockRef[blockId=" + blockId + ", radius=" + radius + "]";
+        }
+    }
 }

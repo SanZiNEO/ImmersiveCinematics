@@ -3,6 +3,7 @@ package com.immersivecinematics.immersive_cinematics.script.rule.runtime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -87,7 +88,7 @@ public final class SuspensionLedger {
     public int releaseAll(String prefix) {
         if (prefix == null || prefix.isEmpty() || sources.isEmpty()) return 0;
         int released = 0;
-        var iterator = sources.iterator();
+        Iterator<String> iterator = sources.iterator();
         while (iterator.hasNext()) {
             if (iterator.next().startsWith(prefix)) {
                 iterator.remove();

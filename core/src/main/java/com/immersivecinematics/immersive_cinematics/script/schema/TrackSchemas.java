@@ -7,7 +7,9 @@ import com.immersivecinematics.immersive_cinematics.spi.ObjectDef;
 import com.immersivecinematics.immersive_cinematics.spi.PropertyMode;
 import com.immersivecinematics.immersive_cinematics.spi.PropertyType;
 import com.immersivecinematics.immersive_cinematics.spi.TrackTypeId;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -85,11 +87,12 @@ public final class TrackSchemas {
 
     private static Map<String, FieldDef> playControl() {
         Map<String, FieldDef> fields = new LinkedHashMap<>();
-        fields.put("start_time", new FieldDef("float", null, true, List.of(), "playback"));
-        fields.put("duration", new FieldDef("float", null, true, List.of(), "playback"));
-        fields.put("loop", new FieldDef("bool", false, false, List.of(), "playback"));
-        fields.put("loop_count", new FieldDef("int", -1, false, List.of(), "playback"));
-        fields.put("loop_mode", new FieldDef("enum", "repeat", false, List.of("repeat", "pingpong"), "playback"));
+        fields.put("start_time", new FieldDef("float", null, true, Collections.emptyList(), "playback"));
+        fields.put("duration", new FieldDef("float", null, true, Collections.emptyList(), "playback"));
+        fields.put("loop", new FieldDef("bool", false, false, Collections.emptyList(), "playback"));
+        fields.put("loop_count", new FieldDef("int", -1, false, Collections.emptyList(), "playback"));
+        fields.put("loop_mode", new FieldDef("enum", "repeat", false,
+                Collections.unmodifiableList(Arrays.asList("repeat", "pingpong")), "playback"));
         return Collections.unmodifiableMap(fields);
     }
 
@@ -279,14 +282,16 @@ public final class TrackSchemas {
         }
 
         // 调色曲线（value-only 结构）：曲线定义一次、不随时间变，顺序 = 旧 clip 级声明顺序
-        for (String curve : List.of("rgb_curve", "r_curve", "g_curve", "b_curve",
-                "hv_h_curve", "hv_s_curve", "hv_l_curve", "lv_s_curve", "sv_s_curve", "sv_l_curve")) {
+        for (String curve : Collections.unmodifiableList(Arrays.asList(
+                "rgb_curve", "r_curve", "g_curve", "b_curve",
+                "hv_h_curve", "hv_s_curve", "hv_l_curve", "lv_s_curve", "sv_s_curve", "sv_l_curve"))) {
             add(objects, value(curve, PropertyType.STRUCT, null).section("color"));
         }
 
         // 相机参数运动模型（value-only 结构）
-        for (String channel : List.of("motion_position", "motion_yaw", "motion_pitch",
-                "motion_roll", "motion_fov", "motion_zoom")) {
+        for (String channel : Collections.unmodifiableList(Arrays.asList(
+                "motion_position", "motion_yaw", "motion_pitch",
+                "motion_roll", "motion_fov", "motion_zoom"))) {
             add(objects, value(channel, PropertyType.STRUCT, null).section("motion"));
         }
 
@@ -479,8 +484,9 @@ public final class TrackSchemas {
                     .min(channelMin(channel)).max(channelMax(channel)).section("color"));
         }
 
-        for (String curve : List.of("rgb_curve", "r_curve", "g_curve", "b_curve",
-                "hv_h_curve", "hv_s_curve", "hv_l_curve", "lv_s_curve", "sv_s_curve", "sv_l_curve")) {
+        for (String curve : Collections.unmodifiableList(Arrays.asList(
+                "rgb_curve", "r_curve", "g_curve", "b_curve",
+                "hv_h_curve", "hv_s_curve", "hv_l_curve", "lv_s_curve", "sv_s_curve", "sv_l_curve"))) {
             add(objects, value(curve, PropertyType.STRUCT, null).section("curve"));
         }
         add(objects, value("lut", PropertyType.STRING, null).section("lut"));
@@ -491,7 +497,7 @@ public final class TrackSchemas {
     }
 
     /** CAMERA 自带调色通道（57 = 47 标量 + 10 曲线强度；顺序 = 旧 kfs 登记顺序）。 */
-    private static final List<String> CAMERA_COLOR_CHANNELS = List.of(
+    private static final List<String> CAMERA_COLOR_CHANNELS = Collections.unmodifiableList(Arrays.asList(
             "exposure", "contrast", "highlights", "shadows", "whites", "blacks",
             "hue", "saturation", "vibrance", "lightness",
             "temperature", "tint",
@@ -502,10 +508,10 @@ public final class TrackSchemas {
             "hv_h_strength", "hv_s_strength", "hv_l_strength", "lv_s_strength", "sv_s_strength", "sv_l_strength",
             "hue_red", "sat_red", "hue_yellow", "sat_yellow", "hue_green", "sat_green",
             "hue_cyan", "sat_cyan", "hue_blue", "sat_blue", "hue_magenta", "sat_magenta",
-            "grayscale", "invert");
+            "grayscale", "invert"));
 
     /** ADJUST 通道（59 = CAMERA 57 + lut_strength + blend_amount；顺序 = 旧 kfs 登记顺序）。 */
-    private static final List<String> ADJUST_CHANNELS = List.of(
+    private static final List<String> ADJUST_CHANNELS = Collections.unmodifiableList(Arrays.asList(
             "exposure", "contrast", "highlights", "shadows", "whites", "blacks",
             "hue", "saturation", "vibrance", "lightness",
             "temperature", "tint",
@@ -517,19 +523,19 @@ public final class TrackSchemas {
             "hv_h_strength", "hv_s_strength", "hv_l_strength", "lv_s_strength", "sv_s_strength", "sv_l_strength",
             "hue_red", "sat_red", "hue_yellow", "sat_yellow", "hue_green", "sat_green",
             "hue_cyan", "sat_cyan", "hue_blue", "sat_blue", "hue_magenta", "sat_magenta",
-            "grayscale", "invert", "blend_amount");
+            "grayscale", "invert", "blend_amount"));
 
     /** 缺省 1 的强度类通道（ADJUST 含 lut_strength / blend_amount）。 */
-    private static final Set<String> DEFAULT_ONE_CHANNELS = Set.of(
+    private static final Set<String> DEFAULT_ONE_CHANNELS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "curve_strength", "r_curve_strength", "g_curve_strength", "b_curve_strength",
             "hv_h_strength", "hv_s_strength", "hv_l_strength", "lv_s_strength", "sv_s_strength", "sv_l_strength",
-            "lut_strength", "blend_amount");
+            "lut_strength", "blend_amount")));
 
     /** 取值范围 [0,1] 的通道（强度、风格化与层级混合）。 */
-    private static final Set<String> ZERO_ONE_CHANNELS = Set.of(
+    private static final Set<String> ZERO_ONE_CHANNELS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "curve_strength", "r_curve_strength", "g_curve_strength", "b_curve_strength",
             "hv_h_strength", "hv_s_strength", "hv_l_strength", "lv_s_strength", "sv_s_strength", "sv_l_strength",
-            "lut_strength", "blend_amount", "grayscale", "invert");
+            "lut_strength", "blend_amount", "grayscale", "invert")));
 
     private static Object channelDefault(String channel) {
         return DEFAULT_ONE_CHANNELS.contains(channel) ? 1f : 0f;

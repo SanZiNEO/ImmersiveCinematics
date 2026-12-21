@@ -1,5 +1,7 @@
 package com.immersivecinematics.immersive_cinematics.script.rule;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -31,7 +33,8 @@ public enum RuleControl {
     }
 
     /** 全部合法写法（编辑器 schema / 报错文案用；顺序 = 缺省优先）。 */
-    public static final List<String> SCRIPT_NAMES = List.of("observe", "hold");
+    public static final List<String> SCRIPT_NAMES =
+            Collections.unmodifiableList(Arrays.asList("observe", "hold"));
 
     /** 按脚本写法解析；未知返回 {@code null}。 */
     public static RuleControl fromScriptName(String name) {

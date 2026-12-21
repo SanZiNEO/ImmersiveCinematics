@@ -39,17 +39,28 @@ public final class ObjectCodec {
         if (type == null) {
             throw new IllegalArgumentException("type 不能为 null");
         }
-        return switch (type) {
-            case FLOAT -> readFiniteFloat(json, path, "需要有限数字");
-            case INT -> readInt(json, path);
-            case BOOL -> readBoolean(json, path);
-            case STRING, REF, ENUM -> readString(json, path);
-            case NULLABLE_FLOAT -> json == null || json.isJsonNull()
-                    ? null
-                    : readFiniteFloat(json, path, "需要 null 或有限数字");
-            case EVENT_RECORD -> readEventRecord(json, path);
-            case STRUCT -> readData(json, path);
-        };
+        switch (type) {
+            case FLOAT:
+                return readFiniteFloat(json, path, "需要有限数字");
+            case INT:
+                return readInt(json, path);
+            case BOOL:
+                return readBoolean(json, path);
+            case STRING:
+            case REF:
+            case ENUM:
+                return readString(json, path);
+            case NULLABLE_FLOAT:
+                return json == null || json.isJsonNull()
+                        ? null
+                        : readFiniteFloat(json, path, "需要 null 或有限数字");
+            case EVENT_RECORD:
+                return readEventRecord(json, path);
+            case STRUCT:
+                return readData(json, path);
+            default:
+                throw new IllegalStateException("未知属性类型: " + type);
+        }
     }
 
     /** 属性值的类型与枚举校验由解析器和静态校验器共用。 */
@@ -120,14 +131,17 @@ public final class ObjectCodec {
             String key = entry.getKey();
             String keyPath = path + "." + key;
             switch (key) {
-                case "event_type" -> record.put(key, readString(entry.getValue(), keyPath));
-                case "data" -> {
+                case "event_type":
+                    record.put(key, readString(entry.getValue(), keyPath));
+                    break;
+                case "data":
                     if (entry.getValue() == null || !entry.getValue().isJsonObject()) {
                         throw new ObjectFormatException(keyPath, "需要对象");
                     }
                     record.put(key, readData(entry.getValue(), keyPath));
-                }
-                default -> throw new ObjectFormatException(path, "未知成员 " + key);
+                    break;
+                default:
+                    throw new ObjectFormatException(path, "未知成员 " + key);
             }
         }
         return Collections.unmodifiableMap(record);

@@ -12,20 +12,48 @@ import java.util.regex.Pattern;
  * <p>构造即校验：非法值抛 {@link IllegalArgumentException}，由解析期
  * （{@code ScriptParser}）转成带字段路径的 {@code ScriptParseException}。</p>
  */
-public record ClipIdentity(String id) {
+public final class ClipIdentity {
 
     /** 合法片段 id 的正则表达式（脚本级唯一性由校验器判定）。 */
     public static final String PATTERN = "^[A-Za-z0-9_]{1,64}$";
 
     private static final Pattern VALID = Pattern.compile(PATTERN);
 
-    public ClipIdentity {
+    private final String id;
+
+    public ClipIdentity(String id) {
         if (id == null) {
             throw new IllegalArgumentException("片段 id 不能为 null");
         }
         if (!VALID.matcher(id).matches()) {
             throw new IllegalArgumentException("片段 id 不合法: " + id + "（需匹配 " + PATTERN + "）");
         }
+        this.id = id;
+    }
+
+    public String id() {
+        return id;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof ClipIdentity)) {
+            return false;
+        }
+        return id.equals(((ClipIdentity) other).id);
+    }
+
+    @Override
+    public int hashCode() {
+        return id.hashCode();
+    }
+
+    @Override
+    public String toString() {
+        return "ClipIdentity[id=" + id + "]";
     }
 
     /** 校验一个候选 id（{@code null} / 空串 / 越界 / 非法字符 → {@code false}）。 */

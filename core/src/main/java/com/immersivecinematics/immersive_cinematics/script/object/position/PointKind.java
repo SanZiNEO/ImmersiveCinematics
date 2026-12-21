@@ -25,13 +25,19 @@ public enum PointKind {
      * @return 形态；无点源（空串 / {@code null}）= {@code null}
      */
     public static PointKind fromOrigin(String value) {
-        return switch (PointKinds.kindOf(value)) {
-            case PointKinds.PLAYER -> WORLD;
-            case PointKinds.COORDINATE -> COORDINATE;
-            case PointKinds.SELECTOR -> SELECTOR;
-            case PointKinds.BLOCK -> BLOCK;
-            case PointKinds.STRUCTURE -> STRUCTURE;
-            default -> null;
-        };
+        switch (PointKinds.kindOf(value)) {
+            case PointKinds.PLAYER:
+                return WORLD;
+            case PointKinds.COORDINATE:
+                return COORDINATE;
+            case PointKinds.SELECTOR:
+                return SELECTOR;
+            case PointKinds.BLOCK:
+                return BLOCK;
+            case PointKinds.STRUCTURE:
+                return STRUCTURE;
+            default:
+                return null;
+        }
     }
 }
