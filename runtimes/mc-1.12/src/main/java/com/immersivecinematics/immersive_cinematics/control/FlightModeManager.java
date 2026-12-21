@@ -1,0 +1,130 @@
+package com.immersivecinematics.immersive_cinematics.control;
+
+import com.immersivecinematics.immersive_cinematics.camera.CameraManager;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.math.Vec3d;
+
+/**
+ * 独立飞控模式管理器。
+ *
+ * 飞控核心会话与任何界面解耦：WebUI 预览屏与键盘中转统一走这里，不依赖具体 Screen，可独立工作。
+ * 进入时暂停相机、启用直控并初始化 FlightController；退出 / 取消时关闭直控、还原光标，
+ * 并返回最终相机数据（取消则恢复进入前的值）；另转发每帧 tick、键盘与鼠标事件。
+ */
+public final class FlightModeManager {
+
+    /** 全局单例：会话状态在 FlightController 内，本类只做门面转发。 */
+    public static final FlightModeManager INSTANCE = new FlightModeManager();
+
+    private FlightModeManager() {
+    }
+
+    /** 当前飞控会话的相机快照 */
+    public static final class FlightState {
+        public final Vec3d pos;
+        public final float yaw;
+        public final float pitch;
+        public final float roll;
+        public final float fov;
+        public final float zoom;
+
+        FlightState(Vec3d pos, float yaw, float pitch, float roll, float fov, float zoom) {
+            this.pos = pos;
+            this.yaw = yaw;
+            this.pitch = pitch;
+            this.roll = roll;
+            this.fov = fov;
+            this.zoom = zoom;
+        }
+    }
+
+    /** 飞控会话是否激活。 */
+    public boolean isActive() {
+        return FlightController.INSTANCE.isActive();
+    }
+
+    /** 进入飞控：暂停相机并启用直控，然后初始化 FlightController。 */
+    public void enter(Vec3d startPos, float yaw, float pitch,
+                      float roll, float fov, float zoom, boolean absolute) {
+        if (isActive()) return;
+        CameraManager.INSTANCE.pause();
+        CameraManager.INSTANCE.setPreviewDirectControl(true);
+        FlightController.INSTANCE.enter(startPos, yaw, pitch, roll, fov, zoom, absolute);
+        lockCursor();
+    }
+
+    /** 退出飞控：返回最终相机数据并关闭直控。未激活时返回 null。 */
+    public FlightState exit() {
+        if (!isActive()) return null;
+        FlightState state = getState();
+        FlightController.INSTANCE.exit();
+        CameraManager.INSTANCE.setPreviewDirectControl(false);
+        unlockCursor();
+        return state;
+    }
+
+    /** 取消飞控：恢复进入前状态并关闭直控。 */
+    public void cancel() {
+        if (!isActive()) return;
+        FlightController.INSTANCE.cancel();
+        CameraManager.INSTANCE.setPreviewDirectControl(false);
+        unlockCursor();
+    }
+
+    /** 每帧驱动飞控移动/光学。 */
+    public void tick() {
+        FlightController.INSTANCE.tick();
+    }
+
+    /** 键盘事件转发。 */
+    public void onKeyEvent(int key, int scanCode, int action) {
+        FlightController.INSTANCE.onKeyEvent(key, scanCode, action);
+    }
+
+    /** 鼠标移动事件转发。 */
+    public void onMouseMove(double dx, double dy) {
+        FlightController.INSTANCE.onMouseMove(dx, dy);
+    }
+
+    /** 光学重置：只恢复 FOV / Zoom / Roll，不恢复位置和朝向。 */
+    public void resetOptics() {
+        FlightController.INSTANCE.resetOptics();
+    }
+
+    private static void lockCursor() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null && mc.mouseHelper != null) {
+            mc.mouseHelper.grabMouseCursor();
+        }
+    }
+
+    private static void unlockCursor() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null && mc.mouseHelper != null) {
+            mc.mouseHelper.ungrabMouseCursor();
+        }
+    }
+
+    /** 是否按住慢速键（Ctrl）。 */
+    public boolean isSlowDown() {
+        return FlightController.INSTANCE.isSlowDown();
+    }
+
+    /** 当前坐标模式是否绝对模式。 */
+    public boolean isModeAbsolute() {
+        return FlightController.INSTANCE.isModeAbsolute();
+    }
+
+    /** 当前飞控相机状态。 */
+    public FlightState getState() {
+        Vec3d pos = FlightController.INSTANCE.getPos();
+        return new FlightState(
+                pos,
+                FlightController.INSTANCE.getYaw(),
+                FlightController.INSTANCE.getPitch(),
+                FlightController.INSTANCE.getRoll(),
+                FlightController.INSTANCE.getFov(),
+                FlightController.INSTANCE.getZoom()
+        );
+    }
+}
