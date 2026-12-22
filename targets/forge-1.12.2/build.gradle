@@ -96,7 +96,6 @@ sourceSets {
             srcDir '../../api/src/main/java'
             srcDir '../../core/src/main/java'
             srcDir '../../runtimes/mc-1.12/src/main/java'
-            exclude 'com/immersivecinematics/immersive_cinematics/api/BaseCameraProvider.java'
         }
         resources {
             srcDir '../../runtimes/mc-1.12/src/main/resources'
