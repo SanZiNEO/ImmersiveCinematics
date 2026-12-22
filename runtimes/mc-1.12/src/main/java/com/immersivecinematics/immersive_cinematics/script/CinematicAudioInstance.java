@@ -3,68 +3,70 @@ package com.immersivecinematics.immersive_cinematics.script;
 import com.immersivecinematics.immersive_cinematics.media.audio.AudioAssetException;
 import com.immersivecinematics.immersive_cinematics.media.audio.VorbisAudioAssets;
 import com.immersivecinematics.immersive_cinematics.media.audio.VorbisAudioStream;
+import com.immersivecinematics.immersive_cinematics.util.ErrorLog;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.AbstractSoundInstance;
-import net.minecraft.client.resources.sounds.Sound;
-import net.minecraft.client.resources.sounds.SoundInstance;
-import net.minecraft.client.resources.sounds.TickableSoundInstance;
 import net.minecraft.client.audio.SoundHandler;
-import net.minecraft.client.sounds.AudioStream;
-import net.minecraft.client.sounds.SoundBufferLibrary;
-import net.minecraft.client.sounds.WeighedSoundEvents;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.valueproviders.ConstantFloat;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import paulscode.sound.ICodec;
+import paulscode.sound.ListenerData;
+import paulscode.sound.SoundBuffer;
+import paulscode.sound.SoundSystem;
+import paulscode.sound.SoundSystemConfig;
+import paulscode.sound.SoundSystemException;
 
 import javax.sound.sampled.AudioFormat;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.net.URLConnection;
+import java.net.URLStreamHandler;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * AUDIO 轨道实例：由原版 SoundEngine 统一管理空间 / 衰减 / 分类音量 / 单声道暂停。
+ * AUDIO 轨道实例：1.12.2 由原版 Paulscode {@code SoundSystem} 管理空间 / 衰减 / 单声道暂停，
+ * 分类音量与 Master 音量由本类按原版 {@code GameSettings} 折算。
  *
  * <p><b>文件音源</b>：先用 {@link #prepare(Path)} 在渲染线程外转成「可直接流式读取的 Vorbis」，
- * 再由渲染线程调用 {@link #submit(SoundManager, PreparedAudio)} 提交；{@link #getStream} 直接流式
- * 读取 Vorbis，不再整段解码 PCM。</p>
+ * 渲染线程调用 {@link #submit(SoundHandler, PreparedAudio)} 后经 {@link #sourceName} 提交为
+ * SoundSystem 流式源；URL 指向准备后的 Vorbis 文件，标识以 {@code .icvorbis} 结尾，
+ * 由注册的 {@link VorbisPcmCodec} 直接读取 {@link VorbisAudioStream} 推流解码。</p>
  *
- * <p><b>minecraft 音源</b>：保留原构造调用与基线合成 {@link Sound} 入口，不经过 FFmpeg；构造后以
- * {@code submit(manager, null)} 提交，{@code resolve} 返回合成 {@link WeighedSoundEvents}，
- * {@code getStream} 直接按原始 resource path 交还原版 {@link SoundBufferLibrary} 流式读取。</p>
+ * <p><b>minecraft 音源</b>：不经过 FFmpeg；提交前确认资源存在，流式源 URL 直接打开资源管理器
+ * 中的原始 resource path OGG，标识以 {@code .ogg} 结尾交还原版 {@code CodecJOrbis} 播放。</p>
  *
- * <p>生命周期：{@link #submit} 每实例最多一次且停止后不生效；{@link #pause()} / {@link #resume()}
- * 通过同包 {@link CinematicAudioChannels} 只操作本实例精确的声道；{@link #stop()} 幂等、永久关闭
- * 实例并精确停止自己的提交。准备 future 的取舍（未终止、未暂停、仍属本轮）由调用方负责。</p>
+ * <p>生命周期：{@link #submit(SoundHandler, PreparedAudio)} 每实例最多一次且停止后不生效；
+ * {@link #pause()} / {@link #resume()} 只操作本实例自己的 SoundSystem 源（不暂停全局声音引擎）；
+ * {@link #stop()} 幂等、永久关闭实例并移除自己的流式源。循环通过 SoundSystem 流式源的循环标记
+ * 实现：EOF 时由原版流线程重新打开解码器。</p>
  */
-public class CinematicAudioInstance extends AbstractSoundInstance
-        implements TickableSoundInstance, CustomStreamProvider {
+public class CinematicAudioInstance implements CustomStreamProvider {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("ImmersiveCinematics/Audio");
 
-    private static final ByteBuffer EMPTY_BUFFER = ByteBuffer.allocateDirect(0);
-    private static final AudioStream EMPTY_STREAM = new AudioStream() {
-        private final AudioFormat format = new AudioFormat(48_000f, 16, 2, true, false);
+    private static final String LOG_CATEGORY = "Audio";
+    private static final long WARN_INTERVAL_MS = 60_000L;
+    private static final String VORBIS_EXTENSION = "icvorbis";
+    private static final String VORBIS_IDENTIFIER_SUFFIX = "." + VORBIS_EXTENSION;
+    private static final float DEFAULT_ATTENUATION_DISTANCE = 16.0f;
 
-        @Override
-        public AudioFormat getFormat() {
-            return format;
-        }
+    /** 流式源名称唯一化：同名会在 SoundSystem 中覆盖其它源。 */
+    private static final AtomicLong NEXT_SOURCE_ID = new AtomicLong();
 
-        @Override
-        public ByteBuffer read(int size) {
-            return EMPTY_BUFFER;
-        }
-
-        @Override
-        public void close() {
-        }
-    };
+    private static final Object CODEC_LOCK = new Object();
+    private static volatile boolean vorbisCodecRegistered;
 
     /** 公开准备结果：Vorbis 路径 + 可知的正实际时长（不可知为 {@link Double#NaN}）。 */
     public static final class PreparedAudio {
@@ -111,8 +113,11 @@ public class CinematicAudioInstance extends AbstractSoundInstance
     private final String fileName;
     private final boolean minecraftSource;
     private final ResourceLocation sourceLocation;
+    private final SoundCategory category;
+    private final boolean loop;
+    private final float pitch;
+    private final String sourceName;
 
-    private volatile boolean valid = true;
     private volatile boolean submitted;
     private volatile boolean started;
     private volatile boolean paused;
@@ -120,7 +125,22 @@ public class CinematicAudioInstance extends AbstractSoundInstance
 
     private volatile PreparedAudio prepared;
     private volatile SoundHandler manager;
+    private volatile SoundSystem system;
     private volatile float duration;
+
+    private volatile float volume = 1.0f;
+    private volatile float x;
+    private volatile float y;
+    private volatile float z;
+    private volatile boolean relative;
+    private volatile int attenuationModel = SoundSystemConfig.ATTENUATION_LINEAR;
+    private volatile float attenuationDistance = DEFAULT_ATTENUATION_DISTANCE;
+
+    /** 已下发给 SoundSystem 的等效参数（渲染线程串行更新，用于跳过多余命令）。 */
+    private float appliedVolume = Float.NaN;
+    private float appliedX = Float.NaN;
+    private float appliedY = Float.NaN;
+    private float appliedZ = Float.NaN;
 
     /**
      * 建立实例（不读文件、不解码；准备与提交分两步）。
@@ -128,22 +148,18 @@ public class CinematicAudioInstance extends AbstractSoundInstance
      * @param fileName   文件名（{@code sourceType=minecraft} 时为资源 id，否则为资源目录下的相对路径）
      * @param sourceType {@code "minecraft"} = 原版资源包 OGG，其余 = 本地文件
      * @param loop       是否循环
-     * @param pitch      音调倍率（1 = 原值）
-     * @param category   声音分类（分类音量 / 静音随原版走）
+     * @param pitch      音调倍率（1 = 原值，按原版 SoundSystem 范围钳制到 0.5~2.0）
+     * @param category   声音分类（分类音量 / 静音按原版 GameSettings 走）
      */
     public CinematicAudioInstance(String fileName, String sourceType, boolean loop, float pitch,
                                   SoundCategory category) {
-        super(SoundEvent.createVariableRangeEvent(new ResourceLocation(
-                        "immersive_cinematics",
-                        "audio_" + Integer.toHexString(Objects.hash(fileName, sourceType)))),
-                category, SoundInstance.createUnseededRandom());
         this.fileName = Objects.requireNonNull(fileName, "fileName");
+        this.category = Objects.requireNonNull(category, "category");
         this.minecraftSource = "minecraft".equals(sourceType);
-        this.pitch = pitch;
-        this.looping = loop;
-        this.volume = 1.0f;
-        this.relative = false;
-        this.attenuation = SoundInstance.Attenuation.LINEAR;
+        this.loop = loop;
+        this.pitch = clampPitch(pitch);
+        this.sourceName = "icaudio_" + NEXT_SOURCE_ID.incrementAndGet()
+                + "_" + Integer.toHexString(System.identityHashCode(this));
 
         ResourceLocation location = null;
         if (this.minecraftSource) {
@@ -174,9 +190,9 @@ public class CinematicAudioInstance extends AbstractSoundInstance
     // ===== 生命周期 =====
 
     /**
-     * 提交到原版 SoundEngine（渲染线程；每实例最多一次，停止后不生效）。
+     * 提交到原版声音系统（渲染线程；每实例最多一次，停止后不生效）。
      *
-     * @param manager  原版 SoundManager
+     * @param manager  原版 SoundHandler（用于定位内部 SoundSystem）
      * @param prepared 文件音源的准备结果；{@code source=minecraft} 时为 {@code null}
      */
     public void submit(SoundHandler manager, PreparedAudio prepared) {
@@ -190,16 +206,17 @@ public class CinematicAudioInstance extends AbstractSoundInstance
             if (prepared != null) {
                 throw new IllegalArgumentException("source=minecraft 不接受 PreparedAudio: " + fileName);
             }
-            // 原版直读资源路径：缺少资源时在提交阶段给出具体素材错误，而不是静默空流。
+            // 原版直读资源路径：缺少资源时在提交阶段给出具体素材错误，而不是静默无声音。
             Minecraft minecraft = Minecraft.getMinecraft();
-            boolean missing = minecraft == null;
-            if (!missing) {
-                try {
-                    missing = minecraft.getResourceManager().getResource(
-                            new ResourceLocation(sourceLocation.getNamespace(), sourceLocation.getPath())) == null;
-                } catch (IOException e) {
-                    throw new IllegalStateException("Minecraft 音频资源不存在: " + sourceLocation, e);
-                }
+            if (minecraft == null) {
+                throw new IllegalStateException("Minecraft 音频资源不存在: " + sourceLocation);
+            }
+            boolean missing;
+            try {
+                missing = minecraft.getResourceManager().getResource(
+                        new ResourceLocation(sourceLocation.getNamespace(), sourceLocation.getPath())) == null;
+            } catch (IOException e) {
+                throw new IllegalStateException("Minecraft 音频资源不存在: " + sourceLocation, e);
             }
             if (missing) {
                 throw new IllegalStateException("Minecraft 音频资源不存在: " + sourceLocation);
@@ -223,19 +240,19 @@ public class CinematicAudioInstance extends AbstractSoundInstance
         }
     }
 
-    /** 暂停本实例精确的声道（幂等；尚未提交时只记状态，不会自行起播）。 */
+    /** 暂停本实例自己的 SoundSystem 源（幂等；尚未起播时只记状态，不会自行起播）。 */
     public void pause() {
         if (stopped || paused) {
             return;
         }
         paused = true;
-        SoundHandler current = manager;
+        SoundSystem current = system;
         if (started && current != null) {
-            CinematicAudioChannels.pause(current, this);
+            current.pause(sourceName);
         }
     }
 
-    /** 继续本实例精确的声道（幂等；暂停早于提交时在恢复时起播）。 */
+    /** 继续本实例自己的 SoundSystem 源（幂等；暂停早于提交时在恢复时起播）。 */
     public void resume() {
         if (stopped || !paused) {
             return;
@@ -248,128 +265,440 @@ public class CinematicAudioInstance extends AbstractSoundInstance
             startPlayback();
             return;
         }
-        SoundHandler current = manager;
+        SoundSystem current = system;
         if (current != null) {
-            CinematicAudioChannels.resume(current, this);
+            current.play(sourceName);
         }
     }
 
-    /** 永久关闭实例（幂等）：停止自己的提交，之后 submit / pause / resume 均不再生效。 */
+    /** 永久关闭实例（幂等）：停止并移除自己的流式源，之后 submit / pause / resume 均不再生效。 */
     public void stop() {
         if (stopped) {
             return;
         }
         stopped = true;
-        valid = false;
         paused = false;
-        SoundHandler current = manager;
-        if (current != null) {
-            current.stopSound(this);
+        if (started) {
+            started = false;
+            SoundSystem current = system;
+            if (current != null) {
+                current.stop(sourceName);
+                current.removeSource(sourceName);
+            }
         }
+        system = null;
     }
 
     private void startPlayback() {
         if (started || stopped || !submitted || paused) {
             return;
         }
-        SoundHandler current = manager;
-        if (current == null) {
+        SoundHandler currentManager = manager;
+        if (currentManager == null) {
             return;
         }
+        SoundSystem current = CinematicAudioChannels.soundSystem(currentManager);
+        if (current == null) {
+            ErrorLog.warnRateLimited(LOG_CATEGORY, "sound-system:" + fileName, WARN_INTERVAL_MS,
+                    "原版声音系统不可用，AUDIO 无法播放：" + fileName);
+            return;
+        }
+        if (!minecraftSource && !ensureVorbisCodec()) {
+            throw new IllegalStateException("注册 Vorbis 流式解码器失败: " + fileName);
+        }
+
+        system = current;
         started = true;
-        current.playSound(this);
-    }
-
-    // ===== 原版 SoundEngine 集成 =====
-
-    @Override
-    public boolean canPlaySound() {
-        return valid && !stopped && submitted;
-    }
-
-    @Override
-    public boolean canStartSilent() {
-        // 淡入从 0 音量开始：原版遇 0 音量会直接跳过播放，必须允许静音启动
-        return true;
-    }
-
-    public WeighedSoundEvents resolve(SoundHandler manager) {
-        // 与基线一致：合成 Sound 声音，不经过 sounds.json / getSoundEvent 的 id→路径变换。
-        // minecraft 源的实际资源路径由 getStream 直接交给 SoundBufferLibrary。
-        WeighedSoundEvents events = new WeighedSoundEvents(getLocation(), null);
-        this.sound = new Sound(getLocation().toString(), ConstantFloat.of(1.0F), ConstantFloat.of(1.0F), 1,
-                Sound.Type.FILE, true, false, 16);
-        events.addSound(this.sound);
-        return events;
-    }
-
-    @Override
-    public CompletableFuture<AudioStream> getStream(SoundBufferLibrary soundBuffers, Sound sound, boolean looping) {
-        if (stopped || !submitted) {
-            return CompletableFuture.completedFuture(EMPTY_STREAM);
+        try {
+            current.newStreamingSource(true, sourceName, streamUrl(), streamIdentifier(), loop,
+                    x, y, z, attenuationModel, attenuationDistance);
+            float initialVolume = effectiveVolume();
+            current.setVolume(sourceName, initialVolume);
+            appliedVolume = initialVolume;
+            current.setPitch(sourceName, pitch);
+            appliedX = x;
+            appliedY = y;
+            appliedZ = z;
+            syncPosition(current);
+            current.play(sourceName);
+        } catch (RuntimeException e) {
+            started = false;
+            system = null;
+            try {
+                current.stop(sourceName);
+                current.removeSource(sourceName);
+            } catch (RuntimeException ignored) {
+                // 提交失败的清理不应掩盖原始错误
+            }
+            throw new IllegalStateException("提交 AUDIO 流式源失败: " + fileName, e);
         }
+    }
+
+    private static boolean ensureVorbisCodec() {
+        if (vorbisCodecRegistered) {
+            return true;
+        }
+        synchronized (CODEC_LOCK) {
+            if (vorbisCodecRegistered) {
+                return true;
+            }
+            try {
+                SoundSystemConfig.setCodec(VORBIS_EXTENSION, VorbisPcmCodec.class);
+                vorbisCodecRegistered = true;
+                return true;
+            } catch (SoundSystemException e) {
+                LOGGER.error("注册 Vorbis 流式解码器失败", e);
+                return false;
+            }
+        }
+    }
+
+    // ===== CustomStreamProvider =====
+
+    @Override
+    public URL streamUrl() {
         if (minecraftSource) {
-            // 基线 decodeOggFromMinecraft 直接读取裸资源包 OGG 路径；这里用同一 resource path 流式读取，
-            // 不经过 Sound.getPath() 的 "sounds/" + ".ogg" 变换。
-            return soundBuffers.getStream(sourceLocation, looping);
+            return resourceUrl(sourceLocation);
         }
-
         PreparedAudio current = prepared;
         if (current == null || current.vorbisPath() == null) {
-            return CompletableFuture.completedFuture(EMPTY_STREAM);
+            throw new IllegalStateException("文件音源尚未准备: " + fileName);
         }
-        // 流对象惰性打开：声道在附加前被停止时不会留下文件 / native 句柄。
-        return CompletableFuture.completedFuture(new VorbisAudioStream(current.vorbisPath(), looping));
+        try {
+            return current.vorbisPath().toUri().toURL();
+        } catch (MalformedURLException e) {
+            throw new IllegalStateException("文件音源路径无法转成 URL: " + current.vorbisPath(), e);
+        }
     }
 
     @Override
-    public void tick() {
-        // 位置 / 音量由 AUDIO 轨道每帧写入字段，原版自行读取。
+    public String streamIdentifier() {
+        return sourceName + (minecraftSource ? ".ogg" : VORBIS_IDENTIFIER_SUFFIX);
     }
 
     @Override
-    public boolean isStopped() {
-        return stopped;
+    public boolean isLooping() {
+        return loop;
+    }
+
+    private static URL resourceUrl(final ResourceLocation location) {
+        try {
+            return new URL(null, "icres:" + location.getNamespace() + ":" + location.getPath() + ".ogg",
+                    new URLStreamHandler() {
+                        @Override
+                        protected URLConnection openConnection(URL url) {
+                            return new URLConnection(url) {
+                                @Override
+                                public void connect() {
+                                }
+
+                                @Override
+                                public InputStream getInputStream() throws IOException {
+                                    Minecraft minecraft = Minecraft.getMinecraft();
+                                    if (minecraft == null) {
+                                        throw new IOException("Minecraft 客户端未初始化");
+                                    }
+                                    return minecraft.getResourceManager().getResource(location).getInputStream();
+                                }
+                            };
+                        }
+                    });
+        } catch (MalformedURLException e) {
+            throw new IllegalStateException("构造 Minecraft 音频资源 URL 失败: " + location, e);
+        }
     }
 
     // ===== 元数据与音量 / 位置 =====
 
-    /** 设置音量（0~1，原版据此乘分类音量 / 衰减）。 */
+    /** 设置音量（0~1，提交时乘分类音量；Master 音量由 SoundSystem 统一施加）。 */
     public void setVolume(float vol) {
         this.volume = vol;
+        SoundSystem current = system;
+        if (started && current != null) {
+            float effective = effectiveVolume();
+            if (Float.compare(effective, appliedVolume) != 0) {
+                current.setVolume(sourceName, effective);
+                appliedVolume = effective;
+            }
+        }
     }
 
     /** 设置世界坐标位置（空间音源由原版按听者距离衰减）。 */
     public void setPosition(Vec3d pos) {
-        this.x = pos.x;
-        this.y = pos.y;
-        this.z = pos.z;
+        Vec3d target = Objects.requireNonNull(pos, "pos");
+        this.x = (float) target.x;
+        this.y = (float) target.y;
+        this.z = (float) target.z;
+        SoundSystem current = system;
+        if (started && current != null) {
+            syncPosition(current);
+        }
     }
 
     /**
      * 设置衰减模式。
      *
      * @param mode     {@code "none"} = 无衰减，其它值 = 线性衰减
-     * @param distance 距离参数（当前实现不使用，由原版按音量曲线计算）
+     * @param distance 线性衰减距离（{@code <= 0} / 非有限值回落默认 16）
      */
     public void setAttenuation(String mode, float distance) {
-        this.attenuation = "none".equals(mode)
-                ? SoundInstance.Attenuation.NONE
-                : SoundInstance.Attenuation.LINEAR;
+        int model = "none".equals(mode)
+                ? SoundSystemConfig.ATTENUATION_NONE
+                : SoundSystemConfig.ATTENUATION_LINEAR;
+        float normalizedDistance = Float.isFinite(distance) && distance > 0.0f
+                ? distance
+                : DEFAULT_ATTENUATION_DISTANCE;
+        boolean changed = model != attenuationModel
+                || Float.compare(normalizedDistance, attenuationDistance) != 0;
+        this.attenuationModel = model;
+        this.attenuationDistance = normalizedDistance;
+        SoundSystem current = system;
+        if (changed && started && current != null) {
+            current.setAttenuation(sourceName, model);
+            current.setDistOrRoll(sourceName, normalizedDistance);
+        }
     }
 
     /** 设置衰减模式（{@code "none"} = 无衰减，其它值 = 线性衰减）。 */
     public void setAttenuation(String mode) {
-        setAttenuation(mode, 16f);
+        setAttenuation(mode, DEFAULT_ATTENUATION_DISTANCE);
     }
 
-    /** 背景音（music）强制相对听者、无空间性。 */
+    /** 背景音（music）强制相对听者、无空间性：位置跟随实际听者，避免方向偏移。 */
     public void setRelative(boolean rel) {
+        if (relative == rel) {
+            return;
+        }
         this.relative = rel;
+        SoundSystem current = system;
+        if (started && current != null) {
+            syncPosition(current);
+        }
+    }
+
+    /**
+     * 同步分类音量 / 相对位置到 SoundSystem（供逐帧驱动；未提交或未起播时无操作）。
+     *
+     * <p>1.12.2 的 SoundSystem 不会像 1.20 SoundEngine 那样每 tick 回读实例字段；
+     * 分类音量变化或听者移动时由本方法（或 {@link #setVolume}/{@link #setPosition}）补发。</p>
+     */
+    public void tick() {
+        SoundSystem current = system;
+        if (!started || current == null) {
+            return;
+        }
+        float effective = effectiveVolume();
+        if (Float.compare(effective, appliedVolume) != 0) {
+            current.setVolume(sourceName, effective);
+            appliedVolume = effective;
+        }
+        syncPosition(current);
     }
 
     /** 已提交素材的可知时长（秒）；{@code minecraft} 源或时长未知时为 0。 */
     public float getDuration() {
         return duration;
+    }
+
+    private float effectiveVolume() {
+        float categoryVolume = 1.0f;
+        Minecraft minecraft = Minecraft.getMinecraft();
+        if (category != SoundCategory.MASTER && minecraft != null && minecraft.gameSettings != null) {
+            categoryVolume = minecraft.gameSettings.getSoundLevel(category);
+        }
+        float effective = volume * categoryVolume;
+        if (!(effective > 0.0f)) {
+            return 0.0f;
+        }
+        return effective > 1.0f ? 1.0f : effective;
+    }
+
+    private static float clampPitch(float pitch) {
+        if (Float.isNaN(pitch)) {
+            return 1.0f;
+        }
+        return Math.max(0.5f, Math.min(2.0f, pitch));
+    }
+
+    private void syncPosition(SoundSystem target) {
+        float px = x;
+        float py = y;
+        float pz = z;
+        if (relative) {
+            try {
+                ListenerData listener = target.getListenerData();
+                if (listener != null && listener.position != null) {
+                    px = listener.position.x;
+                    py = listener.position.y;
+                    pz = listener.position.z;
+                }
+            } catch (RuntimeException ignored) {
+                // 听者尚未初始化时退回实例坐标，下一帧再同步
+            }
+        }
+        if (Float.compare(px, appliedX) == 0
+                && Float.compare(py, appliedY) == 0
+                && Float.compare(pz, appliedZ) == 0) {
+            return;
+        }
+        target.setPosition(sourceName, px, py, pz);
+        appliedX = px;
+        appliedY = py;
+        appliedZ = pz;
+    }
+
+    /**
+     * Vorbis 文件流式源解码器（Paulscode {@link ICodec}）：直接以 {@link VorbisAudioStream}
+     * 从准备后的 Vorbis 文件解码 16 位小端 PCM，按 SoundSystem 流线程请求的块大小交付。
+     *
+     * <p>由 {@code SoundSystemConfig.setCodec("icvorbis", VorbisPcmCodec.class)} 注册，
+     * SoundSystem 通过反射无参构造，必须保持 public 与 public 无参构造。{@link #initialize(URL)}
+     * 按文件 URL 重新打开流：首次初始化、循环 EOF 后由原版流线程重新初始化均走同一路径。</p>
+     */
+    public static final class VorbisPcmCodec implements ICodec {
+
+        private VorbisAudioStream stream;
+        private AudioFormat format;
+        private boolean initialized;
+        private boolean endOfStream;
+        private boolean reverse;
+        private String sourceUrl;
+
+        public VorbisPcmCodec() {
+        }
+
+        @Override
+        public void reverseByteOrder(boolean reverse) {
+            this.reverse = reverse;
+        }
+
+        @Override
+        public boolean initialize(URL url) {
+            cleanup();
+            this.endOfStream = false;
+            this.sourceUrl = url == null ? null : url.toString();
+            if (url == null || !"file".equalsIgnoreCase(url.getProtocol())) {
+                return false;
+            }
+            Path path;
+            try {
+                URI uri = url.toURI();
+                path = Paths.get(uri);
+            } catch (URISyntaxException | IllegalArgumentException e) {
+                LOGGER.warn("Vorbis 流式源 URL 无效: {}", sourceUrl, e);
+                return false;
+            }
+            VorbisAudioStream opened = new VorbisAudioStream(path, false);
+            this.stream = opened;
+            this.format = opened.getFormat();
+            this.initialized = true;
+            return true;
+        }
+
+        @Override
+        public boolean initialized() {
+            return initialized;
+        }
+
+        @Override
+        public SoundBuffer read() {
+            if (!initialized || endOfStream || stream == null) {
+                return null;
+            }
+            int target = SoundSystemConfig.getStreamingBufferSize();
+            if (target <= 0) {
+                target = 16_384;
+            }
+            byte[] data = null;
+            while (data == null || data.length < target) {
+                int requested = target - (data == null ? 0 : data.length);
+                ByteBuffer chunk;
+                try {
+                    chunk = stream.read(requested);
+                } catch (IOException | RuntimeException e) {
+                    ErrorLog.warnRateLimited(LOG_CATEGORY, "vorbis-read:" + sourceUrl, WARN_INTERVAL_MS,
+                            "Vorbis 流读取失败：" + sourceUrl + " — " + e);
+                    endOfStream = true;
+                    break;
+                }
+                int available = chunk.remaining();
+                if (available <= 0) {
+                    // loop=false 的 VorbisAudioStream 返回空缓冲即到达文件尾
+                    endOfStream = true;
+                    break;
+                }
+                byte[] part = new byte[available];
+                chunk.get(part);
+                if (data == null) {
+                    data = part;
+                } else {
+                    byte[] merged = new byte[data.length + available];
+                    System.arraycopy(data, 0, merged, 0, data.length);
+                    System.arraycopy(part, 0, merged, data.length, available);
+                    data = merged;
+                }
+            }
+            if (data == null || data.length == 0) {
+                return null;
+            }
+            if (reverse) {
+                reverseSampleBytes(data);
+            }
+            return new SoundBuffer(data, format);
+        }
+
+        @Override
+        public SoundBuffer readAll() {
+            if (!initialized) {
+                return null;
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            while (!endOfStream) {
+                SoundBuffer buffer = read();
+                if (buffer == null) {
+                    break;
+                }
+                if (buffer.audioData != null) {
+                    out.write(buffer.audioData, 0, buffer.audioData.length);
+                }
+            }
+            byte[] all = out.toByteArray();
+            return all.length == 0 ? null : new SoundBuffer(all, format);
+        }
+
+        @Override
+        public boolean endOfStream() {
+            return endOfStream;
+        }
+
+        @Override
+        public void cleanup() {
+            VorbisAudioStream current = stream;
+            stream = null;
+            initialized = false;
+            endOfStream = true;
+            format = null;
+            if (current != null) {
+                try {
+                    current.close();
+                } catch (IOException e) {
+                    LOGGER.warn("关闭 Vorbis 流失败: {}", sourceUrl, e);
+                }
+            }
+        }
+
+        @Override
+        public AudioFormat getAudioFormat() {
+            return format;
+        }
+
+        /** 16 位样本字节序反转（仅在 SoundSystemConfig 要求大端时启用）。 */
+        private static void reverseSampleBytes(byte[] data) {
+            for (int i = 0; i + 1 < data.length; i += 2) {
+                byte tmp = data[i];
+                data[i] = data[i + 1];
+                data[i + 1] = tmp;
+            }
+        }
     }
 }

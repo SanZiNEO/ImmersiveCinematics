@@ -1,24 +1,24 @@
 package com.immersivecinematics.immersive_cinematics.script;
 
-import net.minecraft.client.resources.sounds.Sound;
-import net.minecraft.client.sounds.AudioStream;
-import net.minecraft.client.sounds.SoundBufferLibrary;
-
-import java.util.concurrent.CompletableFuture;
+import java.net.URL;
 
 /**
- * 自定义音频流提供者 — 供 {@code SoundEngineMixin} 识别：原版 SoundEngine 取流时，若实例实现本接口则使用我们的流
- * （文件/资源解码的 PCM），否则走原版 {@code SoundBufferLibrary.getStream}。跨 Forge/Fabric 通用。
+ * 1.12.2 自定义流式音源描述 — 供 {@link CinematicAudioInstance} 交给原版 Paulscode
+ * {@code SoundSystem} 的 {@code newStreamingSource} 使用。
+ *
+ * <p>1.12.2 没有 1.13+ 的 SoundEngine / SoundBufferLibrary / AudioStream 自定义取流入口：
+ * {@code SoundSystem} 以 URL 打开流式源、按标识扩展名从 {@code SoundSystemConfig} 选择解码器。
+ * 文件源以 {@code .icvorbis} 标识交给本模组注册的 Vorbis 解码器（{@code VorbisAudioStream} 推流），
+ * minecraft 源以 {@code .ogg} 标识交还原版 {@code CodecJOrbis} 读取资源包 OGG。</p>
  */
 public interface CustomStreamProvider {
 
-    /**
-     * 返回该声音的 PCM 流。
-     *
-     * @param soundBuffers 原版缓冲库（本实现不使用，保留原版签名）
-     * @param sound        原版解析出的 Sound（本实现只用其元数据，取流走自己的 PCM）
-     * @param looping      是否循环（循环流读完后回卷，而不是结束）
-     * @return 已就绪的音频流（调用方负责关闭）
-     */
-    CompletableFuture<AudioStream> getStream(SoundBufferLibrary soundBuffers, Sound sound, boolean looping);
+    /** 流式源 URL：文件源为准备后的 Vorbis 文件，minecraft 源为资源包 OGG。 */
+    URL streamUrl();
+
+    /** 解码器选择标识（以扩展名匹配 SoundSystemConfig 已注册的 codec）。 */
+    String streamIdentifier();
+
+    /** 是否循环播放（EOF 后由 SoundSystem 流式源重新打开解码器）。 */
+    boolean isLooping();
 }
