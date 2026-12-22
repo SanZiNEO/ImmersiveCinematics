@@ -152,7 +152,7 @@ public class ScriptParser {
     private static CinematicScript parseInternal(String json) throws ScriptParseException {
         JsonElement root;
         try {
-            root = JsonParser.parseString(json);
+            root = new JsonParser().parse(json);
         } catch (Exception e) {
             throw new ScriptParseException("<root>", "JSON 语法错误: " + e.getMessage(), e);
         }
@@ -574,11 +574,35 @@ public class ScriptParser {
                         "需要非空对象（或声明 clip_type / 非空 extensions）");
             }
             // track 只属于独立片段表；摘掉后再走内联片段同一条新格式解析路径（startTime=0，不写回 JSON）
-            JsonObject clipObj = obj.deepCopy();
+            JsonObject clipObj = deepCopy(obj).getAsJsonObject();
             clipObj.remove("track");
             clips.add(parseObjectClip(clipObj, cp, type, 0f, true));
         }
         return clips;
+    }
+
+    /**
+     * 深拷贝 JsonElement 树（Gson 2.8.0 的 {@code deepCopy} 非 public）；保留键顺序与原始数值类型，
+     * JsonPrimitive / JsonNull 不可变、直接复用。
+     */
+    private static JsonElement deepCopy(JsonElement element) {
+        if (element.isJsonPrimitive() || element.isJsonNull()) {
+            return element;
+        }
+        if (element.isJsonArray()) {
+            JsonArray src = element.getAsJsonArray();
+            JsonArray copy = new JsonArray();
+            for (int i = 0; i < src.size(); i++) {
+                copy.add(deepCopy(src.get(i)));
+            }
+            return copy;
+        }
+        JsonObject src = element.getAsJsonObject();
+        JsonObject copy = new JsonObject();
+        for (Map.Entry<String, JsonElement> entry : src.entrySet()) {
+            copy.add(entry.getKey(), deepCopy(entry.getValue()));
+        }
+        return copy;
     }
 
     /** {@link #normalizeStructs} 的固定路径分类（不做反射扫描）。 */
@@ -813,7 +837,7 @@ public class ScriptParser {
                     "需要数组（通道名: " + CameraChannels.namesHint() + "）");
         }
         JsonArray channels = e.getAsJsonArray();
-        if (channels.isEmpty()) {
+        if (channels.size() == 0) {
             throw new ScriptParseException(p + ".channels",
                     "为空（至少声明一个生效通道: " + CameraChannels.namesHint() + "）");
         }
@@ -918,7 +942,8 @@ public class ScriptParser {
             throw new ScriptParseException(p, "需要对象 {x, y, z}（position 是整通道一位，三轴都要写）");
         }
         JsonObject position = e.getAsJsonObject();
-        for (String axis : position.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : position.entrySet()) {
+            String axis = entry.getKey();
             if (!"x".equals(axis) && !"y".equals(axis) && !"z".equals(axis)) {
                 throw new ScriptParseException(p + "." + axis, "未知键（position 只认 x / y / z）");
             }
@@ -958,7 +983,8 @@ public class ScriptParser {
 
     /** 结构键之外只允许通道名（值键）：其余键一律拒绝（写错的键静默无效 = 脚本没错但画面不对）。 */
     private static void rejectUnknownModifierKeys(JsonObject obj, String p) throws ScriptParseException {
-        for (String key : obj.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
+            String key = entry.getKey();
             if ("channels".equals(key) || "mode".equals(key) || "priority".equals(key)) continue;
             if (CameraChannels.bitOf(key) != 0) continue;
             throw new ScriptParseException(p + "." + key, "未知键（结构键: channels / mode / priority；值键: 通道名 "
@@ -1536,7 +1562,8 @@ public class ScriptParser {
      */
     private static void rejectUnknownFields(JsonObject obj, String p, Set<String> allowed)
             throws ScriptParseException {
-        for (String key : obj.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
+            String key = entry.getKey();
             if (!allowed.contains(key)) {
                 throw new ScriptParseException(p + "." + key,
                         "未知字段（可用: " + String.join(" / ", allowed) + "）");
