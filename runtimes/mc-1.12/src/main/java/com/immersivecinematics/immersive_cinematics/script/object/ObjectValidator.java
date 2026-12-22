@@ -92,7 +92,8 @@ public final class ObjectValidator {
     // ======================================================================
 
     private static void checkClipFields(TrackTypeId type, JsonObject clip, String prefix, List<String> issues) {
-        for (String key : clip.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : clip.entrySet()) {
+            String key = entry.getKey();
             if (!CLIP_KEYS.contains(key)) {
                 issues.add(prefix + "新格式片段只允许 start_time/duration/objects/loop/loop_count/loop_mode/id/exit，发现 " + key);
             }
@@ -300,7 +301,8 @@ public final class ObjectValidator {
                 return;
             }
             JsonObject object = element.getAsJsonObject();
-            for (String member : object.keySet()) {
+            for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
+                String member = entry.getKey();
                 if (!"value".equals(member) && !"keyframes".equals(member)) {
                     issues.add(prefix + path + ": 未知成员 " + member);
                 }
@@ -360,7 +362,8 @@ public final class ObjectValidator {
                     continue;
                 }
                 JsonObject frame = frameElement.getAsJsonObject();
-                for (String member : frame.keySet()) {
+                for (Map.Entry<String, JsonElement> entry : frame.entrySet()) {
+                    String member = entry.getKey();
                     if (!"time".equals(member) && !"value".equals(member)) {
                         issues.add(prefix + framePath + ": 未知成员 " + member);
                     }

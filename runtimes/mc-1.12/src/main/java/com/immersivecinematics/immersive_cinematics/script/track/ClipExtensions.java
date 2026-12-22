@@ -211,7 +211,8 @@ public final class ClipExtensions {
         if (variant != null) {
             content.add(parseContent(variant, supplied.get(clipType), path, duration));
         }
-        for (String id : supplied.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : supplied.entrySet()) {
+            String id = entry.getKey();
             if (id.equals(clipType)) continue;
             TrackRegistry.ClipRegistration registration = TrackRegistry.clipRegistration(track, id);
             String extensionPath = path + ".extensions." + id;

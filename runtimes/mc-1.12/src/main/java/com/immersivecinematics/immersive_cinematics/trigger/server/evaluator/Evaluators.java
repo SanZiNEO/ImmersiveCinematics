@@ -686,7 +686,7 @@ public class Evaluators {
     private static JsonArray combinationList(JsonObject c) {
         if (c == null || !c.has("list") || !c.get("list").isJsonArray()) return null;
         JsonArray list = c.getAsJsonArray("list");
-        return list.isEmpty() ? null : list;
+        return list.size() == 0 ? null : list;
     }
 
     /**

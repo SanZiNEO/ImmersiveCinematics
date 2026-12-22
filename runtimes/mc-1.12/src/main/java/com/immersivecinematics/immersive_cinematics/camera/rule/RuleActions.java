@@ -27,6 +27,7 @@ import net.minecraft.util.SoundEvent;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 规则动作执行入口：{@code rules[].actions} / {@code on_timeout} 的元素逐条执行。
@@ -157,7 +158,7 @@ public final class RuleActions {
     /** 解析 {@code channels}：非空、通道名子集、不重复；非法 → 限频日志 + 返回 0。 */
     private static int cameraChannels(JsonObject action) {
         JsonElement e = action.get("channels");
-        if (e == null || !e.isJsonArray() || e.getAsJsonArray().isEmpty()) {
+        if (e == null || !e.isJsonArray() || e.getAsJsonArray().size() == 0) {
             ErrorLog.logRateLimited("Rules", "camera_set:channels", LOG_INTERVAL_MS,
                     "camera_set 缺少非空 channels 数组（通道名: " + CameraChannels.namesHint() + "）——动作跳过");
             return 0;
@@ -284,7 +285,8 @@ public final class RuleActions {
     public static ColorAdjustParams ruleAdjustParams(JsonObject action) {
         float[] channels = new float[ADJUST_CHANNELS_V1.size()];
         boolean any = false;
-        for (String key : action.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : action.entrySet()) {
+            String key = entry.getKey();
             if ("type".equals(key)) continue;
             int index = ADJUST_CHANNELS_V1.indexOf(key);
             if (index < 0) {

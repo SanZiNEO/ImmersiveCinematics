@@ -9,6 +9,7 @@ import com.immersivecinematics.immersive_cinematics.script.identity.ClipResolver
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
@@ -220,7 +221,8 @@ public final class RuleSchedule {
     private static void rejectUnknown(JsonObject obj, String path, RuleReleaseKind kind)
             throws ScriptParseException {
         List<String> allowed = parameterNames(kind);
-        for (String key : obj.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
+            String key = entry.getKey();
             if (!allowed.contains(key)) {
                 throw new ScriptParseException(path + "." + key, "未知键（" + kind.scriptName()
                         + " 可用: " + String.join(" / ", allowed) + "）");

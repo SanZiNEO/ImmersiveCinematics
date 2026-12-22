@@ -101,7 +101,8 @@ public final class ObjectParser {
         }
         JsonObject property = json.getAsJsonObject();
 
-        for (String key : property.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : property.entrySet()) {
+            String key = entry.getKey();
             if (!"value".equals(key) && !"keyframes".equals(key)) {
                 throw new ObjectFormatException(propertyPath, "未知成员 " + key);
             }
@@ -152,7 +153,8 @@ public final class ObjectParser {
                 throw new ObjectFormatException(keyframePath, "需要对象 {time, value}");
             }
             JsonObject keyframe = item.getAsJsonObject();
-            for (String key : keyframe.keySet()) {
+            for (Map.Entry<String, JsonElement> entry : keyframe.entrySet()) {
+                String key = entry.getKey();
                 if (!"time".equals(key) && !"value".equals(key)) {
                     throw new ObjectFormatException(keyframePath, "未知成员 " + key);
                 }

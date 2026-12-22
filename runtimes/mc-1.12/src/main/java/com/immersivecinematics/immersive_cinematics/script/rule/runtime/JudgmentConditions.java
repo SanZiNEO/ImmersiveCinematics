@@ -194,7 +194,7 @@ final class JudgmentConditions {
     private static Node combination(JsonElement listElement, boolean allOf, int depth) {
         if (listElement == null || !listElement.isJsonArray()) return FALSE;
         JsonArray list = listElement.getAsJsonArray();
-        if (list.isEmpty()) return FALSE;
+        if (list.size() == 0) return FALSE;
         Node[] nodes = new Node[list.size()];
         for (int i = 0; i < list.size(); i++) {
             JsonElement element = list.get(i);

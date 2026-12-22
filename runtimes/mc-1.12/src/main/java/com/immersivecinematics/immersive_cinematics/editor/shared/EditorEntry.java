@@ -59,8 +59,9 @@ public final class EditorEntry {
         public void close() {
             Minecraft mc = Minecraft.getMinecraft();
             if (mc != null && mc.currentScreen instanceof WebPreviewScreen) {
-                // 走屏幕自己的关闭路径：保留 EditorManager.close() 清理与 F6 重开冷却。
-                ((WebPreviewScreen) mc.currentScreen).onClose();
+                // 1.12.2 GuiScreen 没有 onClose()：displayGuiScreen(null) 会先调当前屏幕的 onGuiClosed()，
+                // 走屏幕自己的关闭路径，保留 EditorManager.close() 清理与 F6 重开冷却。
+                mc.displayGuiScreen(null);
             } else {
                 // 屏幕已不在栈上但服务/捕获可能仍在：只做 WEBUI 清理，不碰 INGAME。
                 EditorManager.INSTANCE.close();

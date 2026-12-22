@@ -11,6 +11,7 @@ import com.immersivecinematics.immersive_cinematics.script.identity.ClipResolver
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 出口策略解析：{@code exit} 对象 → {@link ClipExitPolicy}（片段默认出口与绑定入口覆盖共用）。
@@ -94,7 +95,8 @@ public final class ClipExitPolicyParser {
 
     /** 出口键白名单校验（校验期复用同一套结构规则）。 */
     public static void rejectUnknownKeys(JsonObject exit, String path) throws ScriptParseException {
-        for (String key : exit.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : exit.entrySet()) {
+            String key = entry.getKey();
             if (!KEYS.contains(key)) {
                 throw new ScriptParseException(path + "." + key,
                         "未知键（exit 可用: " + String.join(" / ", KEYS) + "）");

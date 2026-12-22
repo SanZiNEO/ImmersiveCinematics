@@ -3,7 +3,6 @@ package com.immersivecinematics.immersive_cinematics.trigger.network;
 import com.immersivecinematics.immersive_cinematics.trigger.client.CameraViewPacketRouter;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.network.PacketBuffer;
-import net.minecraft.util.ResourceLocation;
 
 /**
  * 跨维度视图数据包（S2C）：把一条原版 PLAY 客户端包（区块 / 实体）打上目标维度标签后转发。
@@ -17,7 +16,7 @@ import net.minecraft.util.ResourceLocation;
 public class S2CCameraViewPacket implements CinematicS2CPacket {
 
     private String viewId;
-    private ResourceLocation dimension;
+    private int dimension;
     private int vanillaPacketId;
     private byte[] payload;
 
@@ -25,7 +24,7 @@ public class S2CCameraViewPacket implements CinematicS2CPacket {
     public S2CCameraViewPacket() {
     }
 
-    public S2CCameraViewPacket(String viewId, ResourceLocation dimension, int vanillaPacketId, byte[] payload) {
+    public S2CCameraViewPacket(String viewId, int dimension, int vanillaPacketId, byte[] payload) {
         this.viewId = viewId;
         this.dimension = dimension;
         this.vanillaPacketId = vanillaPacketId;
@@ -36,7 +35,7 @@ public class S2CCameraViewPacket implements CinematicS2CPacket {
     public void fromBytes(ByteBuf buf) {
         PacketBuffer pb = new PacketBuffer(buf);
         this.viewId = pb.readString(32767);
-        this.dimension = pb.readResourceLocation();
+        this.dimension = pb.readInt();
         this.vanillaPacketId = pb.readVarInt();
         this.payload = pb.readByteArray();
     }
@@ -45,7 +44,7 @@ public class S2CCameraViewPacket implements CinematicS2CPacket {
     public void toBytes(ByteBuf buf) {
         PacketBuffer pb = new PacketBuffer(buf);
         pb.writeString(viewId == null ? "" : viewId);
-        pb.writeResourceLocation(dimension);
+        pb.writeInt(dimension);
         pb.writeVarInt(vanillaPacketId);
         pb.writeByteArray(payload);
     }
@@ -59,7 +58,8 @@ public class S2CCameraViewPacket implements CinematicS2CPacket {
         return viewId;
     }
 
-    public ResourceLocation dimension() {
+    /** 1.12.2 目标维度是整数维度 id（与 C2SCameraViewPacket 一致）。 */
+    public int dimension() {
         return dimension;
     }
 

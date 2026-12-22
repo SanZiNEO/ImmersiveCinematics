@@ -61,7 +61,7 @@ public final class CameraViewPacketRouter {
         if (mc.world == null || connection == null) {
             return;
         }
-        String dimension = packet.dimension().toString();
+        String dimension = DimensionViews.dimensionIdString(packet.dimension());
         DimensionView view = DimensionViews.acquire(mc, dimension);
         if (view == null || view.isMain()) {
             if (Config.debugLogging && DROPPED_DIMENSIONS.add(dimension)) {

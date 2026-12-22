@@ -161,7 +161,7 @@ public final class DimensionViews {
     }
 
     /** 1.12 数字维度 → 字符串口径（登记过的别名优先，保证与脚本写法一致）。 */
-    private static String dimensionIdString(int dimension) {
+    public static String dimensionIdString(int dimension) {
         String registered = DIMENSION_NAMES.get(dimension);
         if (registered != null) {
             return registered;

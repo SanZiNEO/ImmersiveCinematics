@@ -156,7 +156,7 @@ public final class RuleCollectionParser {
             }
         }
 
-        return new RuleDefinition(id, condition.deepCopy(), actions, once, cooldown, mode, dwell, timeout, onTimeout);
+        return new RuleDefinition(id, deepCopy(condition).getAsJsonObject(), actions, once, cooldown, mode, dwell, timeout, onTimeout);
     }
 
     // ========== 绑定表 ==========
@@ -311,7 +311,8 @@ public final class RuleCollectionParser {
             throw new ScriptParseException(path + ".gate", "需要对象 {\"at\": <秒>}");
         }
         JsonObject gate = gateElement.getAsJsonObject();
-        for (String key : gate.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : gate.entrySet()) {
+            String key = entry.getKey();
             if (!"at".equals(key)) {
                 throw new ScriptParseException(path + ".gate." + key, "未知键（gate 只有 at）");
             }
@@ -416,7 +417,7 @@ public final class RuleCollectionParser {
             throw new ScriptParseException(fieldPath, "需要数组（元素 = 动作对象）");
         }
         JsonArray array = element.getAsJsonArray();
-        if (required && array.isEmpty()) {
+        if (required && array.size() == 0) {
             throw new ScriptParseException(fieldPath, "为空（规则至少一个动作）");
         }
         List<JsonObject> actions = new ArrayList<>(array.size());
@@ -425,7 +426,7 @@ public final class RuleCollectionParser {
             if (!entry.isJsonObject()) {
                 throw new ScriptParseException(fieldPath + "[" + i + "]", "需要对象（动作元素）");
             }
-            actions.add(entry.getAsJsonObject().deepCopy());
+            actions.add(deepCopy(entry.getAsJsonObject()).getAsJsonObject());
         }
         return Collections.unmodifiableList(new ArrayList<>(actions));
     }
@@ -474,7 +475,8 @@ public final class RuleCollectionParser {
 
     private static void rejectUnknown(JsonObject obj, String path, List<String> allowed)
             throws ScriptParseException {
-        for (String key : obj.keySet()) {
+        for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
+            String key = entry.getKey();
             if (!allowed.contains(key)) {
                 throw new ScriptParseException(path + "." + key,
                         "未知键（可用: " + String.join(" / ", allowed) + "）");
@@ -488,6 +490,27 @@ public final class RuleCollectionParser {
 
     private static boolean isNumber(JsonElement element) {
         return element.isJsonPrimitive() && element.getAsJsonPrimitive().isNumber();
+    }
+
+    /** 深拷贝 JsonElement 树（Gson 2.8.0 的 {@code deepCopy} 非 public）；保留键顺序与原始数值类型。 */
+    private static JsonElement deepCopy(JsonElement element) {
+        if (element.isJsonPrimitive() || element.isJsonNull()) {
+            return element;
+        }
+        if (element.isJsonArray()) {
+            JsonArray src = element.getAsJsonArray();
+            JsonArray copy = new JsonArray();
+            for (int i = 0; i < src.size(); i++) {
+                copy.add(deepCopy(src.get(i)));
+            }
+            return copy;
+        }
+        JsonObject src = element.getAsJsonObject();
+        JsonObject copy = new JsonObject();
+        for (Map.Entry<String, JsonElement> entry : src.entrySet()) {
+            copy.add(entry.getKey(), deepCopy(entry.getValue()));
+        }
+        return copy;
     }
 
     /** 判定参数校验错误 → 解析异常（保留精确字段路径，不重复路径前缀）。 */

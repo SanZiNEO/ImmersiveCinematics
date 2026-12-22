@@ -227,7 +227,7 @@ public final class ClientEventHandler {
     public static void onRenderHud() {
         Minecraft mc = Minecraft.getMinecraft();
         ScaledResolution resolution = new ScaledResolution(mc);
-        CinematicOverlay.render(resolution.getScaledWidth(), resolution.getScaledHeight());
+        CinematicOverlay.render(resolution, resolution.getScaledWidth(), resolution.getScaledHeight());
         SkipHudRenderer.render();
     }
 }
