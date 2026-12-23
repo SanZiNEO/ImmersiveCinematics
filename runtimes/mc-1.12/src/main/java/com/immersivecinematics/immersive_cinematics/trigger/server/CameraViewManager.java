@@ -85,6 +85,7 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.gen.ChunkProviderServer;
+import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.fml.common.network.internal.FMLNetworkHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -134,6 +135,8 @@ public final class CameraViewManager {
     private static final int MAX_ENVELOPE_PAYLOAD = 1_000_000;
 
     private final Map<ViewKey, ViewState> views = new HashMap<ViewKey, ViewState>();
+    /** 被相机视图保活的维度（Forge DimensionManager 会在无玩家维度时卸载下界 / 末地）。 */
+    private final IntSet keptDimensions = new IntOpenHashSet();
     /** 实体流：{@code (玩家 UUID, 目标维度)} → 共享的实体通道（视图只是订阅者）。 */
     private final Map<StreamKey, CameraEntityStream> streams = new HashMap<StreamKey, CameraEntityStream>();
 
@@ -173,6 +176,9 @@ public final class CameraViewManager {
             }
             return;
         }
+        // 1.12.2 Forge 会把没有玩家的维度排队卸载（Queueing dimension to unload）：
+        // 视图期间保持目标维度常驻，最后一个视图释放后再交还卸载权。
+        keepDimension(dimensionId);
 
         if (player.world == level) {
             // 玩家本体已在目标维度：原版追踪负责该维度，视图流只会造成重复配对
@@ -294,6 +300,10 @@ public final class CameraViewManager {
         }
         views.clear();
         streams.clear();
+        for (IntIterator it = keptDimensions.iterator(); it.hasNext(); ) {
+            DimensionManager.keepDimensionLoaded(it.nextInt(), false);
+        }
+        keptDimensions.clear();
         statEnvelopes = 0L;
         statBytes = 0L;
     }
@@ -318,11 +328,31 @@ public final class CameraViewManager {
             return;
         }
         releaseStream(st, reason);
+        releaseDimensionIfUnused(st.level != null ? st.level.provider.getDimension() : st.dimension);
         if (Config.debugLogging) {
             LOGGER.info("[camera-view] 释放视图 玩家={} 视图={} 原因={} 剩余={}",
                     st.player != null ? st.player.getName() : "?",
                     key.viewId, reason, views.size());
         }
+    }
+
+    private void keepDimension(int dimension) {
+        if (keptDimensions.add(dimension)) {
+            DimensionManager.keepDimensionLoaded(dimension, true);
+        }
+    }
+
+    private void releaseDimensionIfUnused(int dimension) {
+        if (!keptDimensions.contains(dimension)) {
+            return;
+        }
+        for (ViewState other : views.values()) {
+            if (other.level != null && other.level.provider.getDimension() == dimension) {
+                return;
+            }
+        }
+        keptDimensions.remove(dimension);
+        DimensionManager.keepDimensionLoaded(dimension, false);
     }
 
     /** 释放一条视图的流资源（区块 / 实体 / 虚拟玩家），保留 ViewState 以便换维度复用。 */
@@ -454,6 +484,13 @@ public final class CameraViewManager {
         int centerX = MathHelper.floor(st.pos.x) >> 4;
         int centerZ = MathHelper.floor(st.pos.z) >> 4;
         ChunkProviderServer cache = st.level.getChunkProvider();
+        // 先确保半径 +1 的邻区块都存在：1.12.2 的 Chunk#checkLight 依赖邻居已加载才能算光，
+        // 单独 provideChunk 时邻居缺失会把光照标成完成但实际全黑（无玩家维度也不会有后续 tick 补算）。
+        for (int dx = -radius - 1; dx <= radius + 1; dx++) {
+            for (int dz = -radius - 1; dz <= radius + 1; dz++) {
+                cache.provideChunk(centerX + dx, centerZ + dz);
+            }
+        }
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
                 int x = centerX + dx;
@@ -466,7 +503,14 @@ public final class CameraViewManager {
                 if (chunk == null) {
                     chunk = cache.provideChunk(x, z);
                 }
-                if (chunk == null || !chunk.isPopulated()) {
+                if (chunk == null) {
+                    continue;
+                }
+                // 邻居已齐，重算一次光照（含天空光与高度图）；已发过的区块不再重复。
+                chunk.checkLight();
+                // 1.12.2 的 Chunk#isPopulated 还要求 chunk.ticked（WorldServer 对无玩家维度不 tick 区块，
+                // 永远为 false）；地形是否已生成 / 装饰以 isTerrainPopulated 为准。
+                if (!chunk.isTerrainPopulated()) {
                     continue;
                 }
                 sendEnvelope(st, new SPacketChunkData(chunk, 65535));
@@ -1075,23 +1119,29 @@ public final class CameraViewManager {
 
     // ===== 维度 / 区块辅助 =====
 
-    /** 把客户端上报的整数维度 id 解析为已加载的 {@link WorldServer}；未知 / 未加载返回 {@code null}。 */
+    /**
+     * 把客户端上报的整数维度 id 解析为 {@link WorldServer}；未注册返回 {@code null}。
+     *
+     * <p>1.12.2 只在玩家首次传送时创建下界 / 末地，{@code server.worlds} 数组里一开始没有它们；
+     * {@code server.getWorld(dim)} 会经 {@code DimensionManager.initDimension} 按需加载（与传送同路径），
+     * 否则单人游戏的跨维度视图永远拿不到目标世界、服务端会忽略视图请求。</p>
+     */
     private static WorldServer resolveLevel(MinecraftServer server, int dimension) {
-        for (WorldServer world : server.worlds) {
-            if (world != null && world.provider.getDimension() == dimension) {
-                return world;
-            }
+        if (server == null || !DimensionManager.isDimensionRegistered(dimension)) {
+            return null;
         }
-        return null;
+        try {
+            return server.getWorld(dimension);
+        } catch (RuntimeException e) {
+            ErrorLog.logRateLimited("CameraView", "resolve-level:" + dimension, 5000L,
+                    "跨维度视图目标世界加载失败（维度 " + dimension + "）：该视图本包忽略", e);
+            return null;
+        }
     }
 
     private static boolean isLoadedLevel(MinecraftServer server, WorldServer level) {
-        for (WorldServer world : server.worlds) {
-            if (world == level) {
-                return true;
-            }
-        }
-        return false;
+        return level != null
+                && DimensionManager.getWorld(level.provider.getDimension(), false) == level;
     }
 
     private static int unpackX(long packed) {

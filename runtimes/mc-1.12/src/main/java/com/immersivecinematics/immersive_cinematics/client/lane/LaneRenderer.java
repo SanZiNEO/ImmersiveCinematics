@@ -37,6 +37,7 @@ import org.lwjgl.util.glu.Project;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.FloatBuffer;
@@ -703,6 +704,10 @@ public final class LaneRenderer {
             setupLaneProjection(mc, state, fbo, MathHelper.SQRT_2);
             setupLaneModelView(state);
             ActiveRenderInfo.updateRenderInfo(cameraEntity, mc.gameSettings.thirdPersonView == 2);
+            // 1.12.2 实体渲染用 RenderManager.viewerPos 做相机相对偏移；不刷新会把实体（含玩家模型）
+            // 按主画面相机的位置画到错误坐标（lane 相机与玩家相机不同时模型消失 / 错位）。
+            renderManager.cacheActiveRenderInfo(viewWorld, mc.fontRenderer, cameraEntity, cameraEntity,
+                    mc.gameSettings, partialTick);
 
             LaneContent content = lane.content;
             int pass = 2;
@@ -1019,6 +1024,17 @@ public final class LaneRenderer {
         private static final Method SETUP_FOG = find("setupFog", "func_78468_a", int.class, float.class);
         private static final Method RENDER_RAIN_SNOW = find("renderRainSnow", "func_78474_d", float.class);
         private static final Method UPDATE_LIGHTMAP = find("updateLightmap", "func_78472_g", float.class);
+        /** {@code EntityRenderer.lightmapUpdateNeeded}：不置 true 时 updateLightmap 直接早退，跨维度 lane 会沿用主世界光照贴图。 */
+        private static final Field LIGHTMAP_UPDATE_NEEDED = findField("lightmapUpdateNeeded", "field_78536_aa");
+
+        private static Field findField(String name, String srg) {
+            try {
+                return ReflectionHelper.findField(net.minecraft.client.renderer.EntityRenderer.class, name, srg);
+            } catch (Throwable t) {
+                LOGGER.warn("[lane] 1.12 EntityRenderer.{} 反射不可用，光照贴图按主世界缓存沿用：{}", name, t.toString());
+                return null;
+            }
+        }
 
         private static Method find(String name, String srg, Class<?>... params) {
             try {
@@ -1056,6 +1072,15 @@ public final class LaneRenderer {
         }
 
         static void updateLightmap(Minecraft mc, float partialTick) {
+            // 1.12.2 的 updateLightmap 仅在 lightmapUpdateNeeded 为 true 时重算；主世界未改时间 / 视距时该标记
+            // 一直是 false，跨维度 lane 就会错误沿用主世界的光照贴图（末地 / 下界发黑）。每次 lane 切换世界后强制重算。
+            if (LIGHTMAP_UPDATE_NEEDED != null && mc.entityRenderer != null) {
+                try {
+                    LIGHTMAP_UPDATE_NEEDED.setBoolean(mc.entityRenderer, true);
+                } catch (IllegalAccessException | IllegalArgumentException ignored) {
+                    // 反射不可用时退回原行为
+                }
+            }
             invoke(UPDATE_LIGHTMAP, mc.entityRenderer, partialTick);
         }
     }

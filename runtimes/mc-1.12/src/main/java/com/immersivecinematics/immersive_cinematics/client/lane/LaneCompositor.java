@@ -255,7 +255,8 @@ public final class LaneCompositor {
                 if (prevTexEnvMode != GL11.GL_MODULATE) {
                     GlStateManager.glTexEnvi(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_MODULATE);
                 }
-                FloatBuffer currentColor = BufferUtils.createFloatBuffer(4);
+                // LWJGL BufferChecks 要求 glGetFloat 缓冲至少 16 个元素（即使只取 4 个分量）
+                FloatBuffer currentColor = BufferUtils.createFloatBuffer(16);
                 GL11.glGetFloat(GL11.GL_CURRENT_COLOR, currentColor);
                 prevColor = new float[] {currentColor.get(0), currentColor.get(1),
                         currentColor.get(2), currentColor.get(3)};

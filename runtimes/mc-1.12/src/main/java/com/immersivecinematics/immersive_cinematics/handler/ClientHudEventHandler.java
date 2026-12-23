@@ -110,6 +110,10 @@ public final class ClientHudEventHandler {
             Minecraft mc = Minecraft.getMinecraft();
             if (mc == null || mc.player == null || event.getEntityPlayer() != mc.player) return;
             if (!CameraManager.INSTANCE.isActive()) return;
+            // 1.12.2 RenderGlobal.renderEntities 会把 renderManager.renderViewEntity 重置为当前渲染视角实体
+            // （lane 相机实体），而 RenderPlayer.doRender 对本地玩家有门：renderViewEntity != 本地玩家时跳过模型
+            // （只剩 RenderManager 的阴影）。Pre 事件恰在该门之前触发，这里把 renderViewEntity 指回本地玩家。
+            mc.getRenderManager().renderViewEntity = mc.player;
             if (CinematicController.INSTANCE.isLayerHidden(ScreenLayer.PLAYER_MODEL.id())) {
                 event.setCanceled(true);
             }

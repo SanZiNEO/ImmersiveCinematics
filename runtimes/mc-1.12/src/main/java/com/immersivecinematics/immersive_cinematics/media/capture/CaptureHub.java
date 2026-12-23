@@ -226,7 +226,8 @@ public final class CaptureHub {
 
     /** 渲染线程专用的 GL 查询暂存缓冲（避免每帧分配）。 */
     private final ByteBuffer colorMaskBuffer = BufferUtils.createByteBuffer(4);
-    private final FloatBuffer clearColorBuffer = BufferUtils.createFloatBuffer(4);
+    // LWJGL BufferChecks 要求 glGetFloat 缓冲至少 16 个元素（即使只取 RGBA 4 个分量）
+    private final FloatBuffer clearColorBuffer = BufferUtils.createFloatBuffer(16);
 
     private CaptureHub() {
         Arrays.fill(pboIds, -1);
