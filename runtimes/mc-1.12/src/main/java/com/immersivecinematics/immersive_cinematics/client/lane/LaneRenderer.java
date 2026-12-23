@@ -736,6 +736,13 @@ public final class LaneRenderer {
             boolean spectator = mc.player.isSpectator()
                     || (eyeState.isOpaqueCube() && eyeState.isFullCube());
             renderer.setupTerrain(cameraEntity, partialTick, icamera, terrainFrame++, spectator);
+            if (crossDimension) {
+                // 目标视图的 RenderGlobal 没有原版 EntityRenderer.renderWorldPass 调用者：
+                // setupTerrain 只同步编译近处区块，远处区块留在 chunksToUpdate 队列；
+                // 补上原版同序的 updateChunks（deadline = 帧时间戳），才会推进编译与上传。
+                // 主视图 renderer == mc.renderGlobal 已由原版主循环每帧调用，不重复消耗预算。
+                renderer.updateChunks(nanoTime);
+            }
 
             // 地形：SOLID → CUTOUT_MIPPED → CUTOUT（与原版 renderWorldPass 同序）
             RenderHelper.disableStandardItemLighting();
