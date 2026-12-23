@@ -125,12 +125,19 @@ minecraft {
 
 configurations {
     forgeUniversal
+    slf4jBundle
 }
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     forgeUniversal "net.minecraftforge:forge:${minecraft_version}-${forge_version}:universal@jar"
-    implementation 'org.slf4j:slf4j-api:2.0.1'
+    // Forge 1.12.2 只自带 log4j2 2.8.1，没有 SLF4J；共享 core 用的是 org.slf4j API。
+    // 用 slf4j-api 1.7.25，绑定用模组自带实现（org.slf4j.impl.StaticLoggerBinder → 模组 logging 包）。
+    // 不用官方 log4j-slf4j-impl：LaunchClassLoader 把 org.apache.logging. 委托给父加载器、org.slf4j.
+    // 留在自身，两处各加载一份 ILoggerFactory 会抛 IncompatibleClassChangeError。
+    // 只放 compileOnly + 打进模组 jar，避免 org.slf4j 同时出现在父加载器 classpath。
+    compileOnly 'org.slf4j:slf4j-api:1.7.25'
+    slf4jBundle 'org.slf4j:slf4j-api:1.7.25'
 }
 
 // MergeTool 1.0.13 在 1.12.2 合并产物中使用了带 Side.BUKKIT 的错误 Side.class，
@@ -176,6 +183,9 @@ processResources {
 }
 
 jar {
+    // 1.12.2 生产环境同样没有 SLF4J：把 slf4j-api 打进模组 jar（绑定类本身在 runtimes/mc-1.12 源码里）。
+    from { configurations.slf4jBundle.collect { zipTree(it) } }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     manifest {
         attributes([
                 'Specification-Title'   : mod_name,
