@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const WIN = process.platform === 'win32';
-const CORE_JDK = 17;
+const CORE_JDK = 8;
 
 function fail(message, code = 2) { console.error(`error: ${message}`); process.exit(code); }
 

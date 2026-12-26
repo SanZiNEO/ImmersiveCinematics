@@ -7,10 +7,10 @@
 
 | 路径 | 层级 / 职责 |
 |---|---|
-| `api/` | 第 1 层：零 MC 依赖的纯 Java 契约（`api/`、`api/editor/`、`control/`、`spi/`），可单独产出 JAR |
-| `core/` | 第 2 层：零 MC 依赖的纯 Java 核心逻辑（相机过渡、数学与路径/样条、脚本模型与 Schema 校验、触发事实与连续性、覆盖层几何等），只依赖 `:api`、Gson、SLF4J |
-| `runtimes/mc-1.20.1/`、`runtimes/mc-1.21.1/` | 第 3 层：当前启用的运行时，分别为 `mc-1.20.1`（MC 1.20.1）与 `mc-1.21.1`（MC 1.21.1），各自按 MC 版本维护相机调度与账本、渲染合成与后期、Mixin、触发器引擎与网络、命令与事件、媒体与 FFmpeg、编辑器 WebUI/预览服务、配置界面 |
-| `targets/forge-1.20.1/`、`targets/fabric-1.20.1/`、`targets/fabric-1.21.1/`、`targets/neoforge-1.21.1/` | 第 4 层：当前启用的加载器目标，各自是独立 Gradle 工程（入口、网络、配置、HUD 适配、Mixin 配置），通过 `sourceSets` 挂接 `api`、`core` 与其对应 runtime 源码 |
+| `api/` | 第 1 层：零 MC 依赖的纯 Java 契约（`api/`、`api/editor/`、`control/`、`spi/`），本分支为 Java 8 基线，可单独产出 JAR |
+| `core/` | 第 2 层：零 MC 依赖的纯 Java 核心逻辑（相机过渡、数学与路径/样条、脚本模型与 Schema 校验、触发事实与连续性、覆盖层几何等），只依赖 `:api`、Gson、SLF4J；本分支为 Java 8 基线 |
+| `runtimes/mc-1.12/`、`runtimes/mc-1.20.1/`、`runtimes/mc-1.21.1/` | 第 3 层：按 MC 版本独立维护的运行时，各自包含相机调度与账本、渲染合成与后期、Mixin、触发器引擎与网络、命令与事件、媒体与 FFmpeg、编辑器 WebUI/预览服务、配置界面等；`legacy-java8` 线的新增旧版本运行时放在这里 |
+| `targets/forge-1.12.2/`、`targets/forge-1.20.1/`、`targets/fabric-1.20.1/`、`targets/fabric-1.21.1/`、`targets/neoforge-1.21.1/` | 第 4 层：加载器目标，各自是独立 Gradle 工程（入口、网络、配置、HUD 适配、Mixin 配置），通过 `sourceSets` 挂接 `api`、`core` 与其对应 runtime 源码 |
 | `targets.json` | 目标矩阵唯一清单（loader、MC 版本、JDK、runtime、enabled、目录、task 等）；新增版本/加载器时在这里登记 |
 | `scripts/build-target.mjs` | 统一构建调度入口：按 `targets.json` 构建 `:api` / `:core` 与各 target，把主 JAR 收集到 `dist/` |
 | `settings.gradle`、`build.gradle`、`gradle.properties` | 根构建只 include `:api` 与 `:core`，统一 Java 编译与发布设置；根 `gradle.properties` 是版本号与模组共享元信息的唯一来源 |
@@ -21,7 +21,7 @@
 | `tools/devtools/` | Windows 11 专用游戏内测试工具包 `icdev`（MCP server + CLI，uv 管理，见 `tools/devtools/README.md`） |
 | `tools/script-migrate/` | 脚本迁移辅助工具 |
 
-> 目录现状以仓库实际为准。新 MC 版本或加载器通过新增 `runtimes/<runtime>/`、`targets/<loader>-<mc>/` 并登记 `targets.json` 接入，不为版本另开长期分支。
+> 目录现状以仓库实际为准。同一 Java 基线的新 MC 版本或加载器通过新增 `runtimes/<runtime>/`、`targets/<loader>-<mc>/` 并登记 `targets.json` 接入；跨 Java 代际的旧版本（如 Java 8 的 `1.12.2` / `1.10`）放在独立的 `legacy-java8` 维护线，不把 `main` 的 Java 17 基线降级。详见 [`multi-version-architecture.md`](multi-version-architecture.md)。
 
 ## 分层与数据流
 

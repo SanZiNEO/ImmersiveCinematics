@@ -15,7 +15,7 @@ sourceSets.main.java {
     exclude "com/immersivecinematics/immersive_cinematics/api/BaseCameraProvider.java"
 }
 
-// 纯 Java 17 契约模块：禁止引入任何 Minecraft / Forge / Fabric / Mixin / Sponge 依赖。
+// legacy-java8 维护线：纯 Java 8 兼容契约模块，禁止引入任何 Minecraft / Forge / Fabric / Mixin / Sponge 依赖。
 // 平台模块（forge / fabric）把本模块源码编译进各自产物，这里只作为源码与独立发布面存在。
 
 publishing {

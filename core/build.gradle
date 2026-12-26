@@ -7,7 +7,7 @@ base {
 }
 
 // 纯 Java 核心层：只依赖 :api 契约、Gson 与 SLF4J，禁止任何 Minecraft / Mojang / Forge /
-// Fabric / Mixin / Sponge / LWJGL / JOML 依赖。Java 版本由根构建统一提供（当前 17）。
+// Fabric / Mixin / Sponge / LWJGL / JOML 依赖。Java 版本由根构建统一提供（legacy-java8 分支为 8）。
 // 平台模块（forge / fabric）把本模块源码汇入各自产物，玩家无需另装 core jar。
 
 dependencies {

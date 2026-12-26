@@ -294,7 +294,7 @@ cd targets/fabric-1.20.1
 | [`docs/TRIGGER_TYPES.md`](docs/TRIGGER_TYPES.md) | 27 种内置触发器与 `judgment` 条件参数、连续性判定与前置依赖说明。 |
 | [`docs/AI_SCRIPTING_GUIDE.md`](docs/AI_SCRIPTING_GUIDE.md) | 面向自动化工具或 AI 生成脚本的避坑指南与校验口径。 |
 | [`docs/LUT_WORKFLOW.md`](docs/LUT_WORKFLOW.md) | 截图取样、达芬奇调色与导出 `.cube` 3D LUT 的工作流。 |
-| [`docs/multi-version-architecture.md`](docs/multi-version-architecture.md) | 四层单主干多版本架构设计与版本演进路线。 |
+| [`docs/multi-version-architecture.md`](docs/multi-version-architecture.md) | 双维护线（`main` Java 17 + `legacy-java8` Java 8）多版本架构设计与版本演进路线。 |
 | [`docs/modules/README.md`](docs/modules/README.md) | 按代码模块整理的内部能力索引与源码位置对照。 |
 
 ### 模组扩展接口
@@ -311,6 +311,7 @@ cd targets/fabric-1.20.1
 | 维度 | 支持情况 |
 |---|---|
 | Forge 与 Fabric | 共用同一套 `api/`、`core/` 与 `runtimes/mc-1.20.1/`，播放行为与 `screen_layers` 在两端一致。 |
+| 1.12.2 Forge（`legacy-java8`） | 位于 `legacy-java8` 维护线，共享 `api/`、`core/` 以 Java 8 为基线；`main` 主线保持 Java 17，不包含 1.12.2 target。 |
 | Sodium / Rubidium / Embeddium | 单机位、多机位与跨维度演出均由优化模组自身的渲染管线处理；仅 **极佳（Fabulous）** 画质下会跳过跨维度相机 lane。 |
 | Iris / Oculus 光影 | 每路相机的光影状态与时域历史独立隔离，游戏内切换光影包后无需重启客户端。 |
 | 单人暂停 | 游戏暂停时演出时钟自动冻结，恢复后从原位继续播放。 |
@@ -319,12 +320,14 @@ cd targets/fabric-1.20.1
 
 ```text
 ImmersiveCinematics/
-├── api/                     纯 Java 17 零 MC 依赖对外契约（SPI、播放与编辑器接口）
-├── core/                    纯 Java 17 零 MC 依赖核心逻辑（数学、过渡、脚本模型、Schema、触发连续性）
+├── api/                     Java 8 兼容零 MC 依赖对外契约（SPI、播放与编辑器接口；legacy-java8 分支基线）
+├── core/                    Java 8 兼容零 MC 依赖核心逻辑（数学、过渡、脚本模型、Schema、触发连续性）
 ├── runtimes/
+│   ├── mc-1.12/             MC 1.12.2 运行时（相机、渲染、Mixin、触发器、媒体、本地预览服务）
 │   ├── mc-1.20.1/           MC 1.20.1 运行时（相机、渲染、Mixin、触发器、媒体、本地预览服务）
 │   └── mc-1.21.1/           MC 1.21.1 运行时（相机、渲染、Mixin、触发器、媒体、本地预览服务）
 ├── targets/
+│   ├── forge-1.12.2/        独立 Forge 1.12.2 Gradle 工程（加载器入口、网络、配置与 HUD 适配）
 │   ├── forge-1.20.1/        独立 Forge 1.20.1 Gradle 工程（加载器入口、网络、配置与 HUD 适配）
 │   ├── fabric-1.20.1/       独立 Fabric 1.20.1 Gradle 工程（加载器入口、网络、配置与 HUD 适配）
 │   ├── neoforge-1.21.1/     独立 NeoForge 1.21.1 Gradle 工程（加载器入口、网络、配置与 HUD 适配）

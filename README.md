@@ -294,12 +294,12 @@ Edit common settings in the in-game config screen (Forge Mods list config button
 | [`docs/TRIGGER_TYPES.md`](docs/TRIGGER_TYPES.md) | Parameter reference for all 27 built-in triggers, `judgment`, continuity, and prerequisites. |
 | [`docs/AI_SCRIPTING_GUIDE.md`](docs/AI_SCRIPTING_GUIDE.md) | Practical authoring checklist and common pitfalls for automated or AI script generation. |
 | [`docs/LUT_WORKFLOW.md`](docs/LUT_WORKFLOW.md) | Frame capture, DaVinci Resolve grading, and `.cube` 3D LUT export workflow. |
-| [`docs/multi-version-architecture.md`](docs/multi-version-architecture.md) | Four-layer single-trunk multi-version architecture and roadmap. |
+| [`docs/multi-version-architecture.md`](docs/multi-version-architecture.md) | Dual-maintenance-line (`main` Java 17 + `legacy-java8` Java 8) multi-version architecture and roadmap. |
 | [`docs/modules/README.md`](docs/modules/README.md) | Module-by-module internal capability index and source map. |
 
 ### Modder API
 
-The `api/` module ships zero-Minecraft Java 17 contracts backed by four extension surfaces:
+The `api/` module ships zero-Minecraft Java 8-compatible contracts (on the `legacy-java8` branch) backed by four extension surfaces:
 
 - **Playback and observation (`PlaybackApi` / `ServerPlaybackApi`)**: Trigger and dispatch scripts from the server with `ServerPlaybackApi`. On the client, call `play(scriptId, instanceId)`, start local JSON directly via `playJson(scriptJson, instanceId)`, register custom local script sources with `registerScriptProvider(ClientScriptProvider)`, or subscribe to all playback lifecycle events (including editor previews) via `registerObserver(PlaybackObserver)`.
 - **Core SPI (`ImmersiveCinematicsApi`)**: Register custom track schemas and players (`TrackSchema` / `TrackPlayer`), path curves, math models, server-side trigger judgments (`Judgment`), base camera providers (`BaseCameraProvider`), and camera modifiers (`CameraModifier`).
@@ -311,6 +311,7 @@ The `api/` module ships zero-Minecraft Java 17 contracts backed by four extensio
 | Area | Status and notes |
 |---|---|
 | Forge & Fabric | Built from shared `api/`, `core/`, and `runtimes/mc-1.20.1/` layers; playback behavior and `screen_layers` match across both loaders. |
+| 1.12.2 Forge (`legacy-java8`) | Maintained on the `legacy-java8` line with Java 8 shared `api/` and `core/`; `main` stays on Java 17 and does not carry the 1.12.2 target. |
 | Sodium / Rubidium / Embeddium | Single-, multi-camera, and cross-dimension sequences are all rendered through the optimization mod's own pipeline; cross-dimension camera lanes are only skipped under **Fabulous** graphics. |
 | Iris / Oculus shaders | Per-lane shader state and temporal histories are isolated, and switching shader packs does not require restarting the game. |
 | Single-player pause | Playback clocks pause automatically when the game pauses and resume seamlessly. |
@@ -319,12 +320,14 @@ The `api/` module ships zero-Minecraft Java 17 contracts backed by four extensio
 
 ```text
 ImmersiveCinematics/
-├── api/                     Pure Java 17 zero-MC contracts (SPI, playback, and editor interfaces)
-├── core/                    Pure Java 17 zero-MC logic (math, transitions, script models, schemas, continuity)
+├── api/                     Java 8-compatible zero-MC contracts (SPI, playback, and editor interfaces; legacy-java8 baseline)
+├── core/                    Java 8-compatible zero-MC logic (math, transitions, script models, schemas, continuity)
 ├── runtimes/
+│   ├── mc-1.12/             MC 1.12.2 runtime (camera, rendering, Mixins, triggers, media, preview server)
 │   ├── mc-1.20.1/           MC 1.20.1 runtime (camera, rendering, Mixins, triggers, media, preview server)
 │   └── mc-1.21.1/           MC 1.21.1 runtime (camera, rendering, Mixins, triggers, media, preview server)
 ├── targets/
+│   ├── forge-1.12.2/        Standalone Forge 1.12.2 Gradle project (entrypoint, network, config, HUD adapter)
 │   ├── forge-1.20.1/        Standalone Forge 1.20.1 Gradle project (entrypoint, network, config, HUD adapter)
 │   ├── fabric-1.20.1/       Standalone Fabric 1.20.1 Gradle project (entrypoint, network, config, HUD adapter)
 │   ├── neoforge-1.21.1/     Standalone NeoForge 1.21.1 Gradle project (entrypoint, network, config, HUD adapter)

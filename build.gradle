@@ -1,7 +1,11 @@
 subprojects {
     apply plugin: 'java'
 
-    java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+    // legacy-java8 维护线：共享 api/core 统一以 Java 8 为基线。
+    // JDK 8 javac 不支持 --release，因此使用 source/target 1.8。
+    java.toolchain.languageVersion = JavaLanguageVersion.of(8)
+    java.sourceCompatibility = JavaVersion.VERSION_1_8
+    java.targetCompatibility = JavaVersion.VERSION_1_8
     java.withSourcesJar()
     java.withJavadocJar()
 
@@ -11,7 +15,6 @@ subprojects {
 
     tasks.withType(JavaCompile).configureEach {
         it.options.encoding = 'UTF-8'
-        it.options.getRelease().set(17)
     }
 
     tasks.withType(Javadoc).configureEach {
